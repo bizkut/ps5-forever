@@ -148,12 +148,15 @@ write to `/data/forever/prefix`, see [Troubleshooting](#troubleshooting).
 | **F12** on a USB keyboard | Opens or closes the Forever menu while Battle.net is open |
 | **L2** | Escape in Battle.net (closes an open Battle.net dialog or dropdown) |
 | **L3 + R3** (press both sticks briefly) | Opens the on-screen keyboard |
-| Hold the touchpad (still, about 0.4 s) | Voice-to-Text: speech is typed into WoW chat |
+| Hold **L3 + R3** (about 0.4 s) | Voice-to-Text: speech is typed into WoW chat |
+| Touchpad: one finger | Moves the mouse; press the touchpad to left-click or drag |
+| Touchpad: two-finger tap | Right-click |
+| Touchpad: two-finger swipe up/down | Scrolls (mouse wheel) |
 
 The controller is turned on in WoW by default (WoW's own gamepad mode).
 
-With Voice-to-Text enabled, hold the touchpad still and speak into the DualSense
-microphone. A red-dot **Listening** panel appears in the middle of the screen
+With Voice-to-Text enabled, hold **L3 + R3** and speak into the DualSense
+microphone; a quick press of both still opens the on-screen keyboard. A red-dot **Listening** panel appears in the middle of the screen
 while recording and disappears on release. While the text is in the chat box,
 **Cross** sends it, **Circle**
 cancels, and **Square** opens the on-screen keyboard to edit. **L1/R1** cycle

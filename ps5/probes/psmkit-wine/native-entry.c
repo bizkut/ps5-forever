@@ -2142,7 +2142,7 @@ static void *forever_voice_download_worker(void *unused)
                    info.status, info.attempt);
         }
         else
-            snprintf(message, sizeof(message), "Voice-to-Text is on. Hold the touchpad still to speak.");
+            snprintf(message, sizeof(message), "Voice-to-Text is on. Hold L3+R3 to speak.");
         title_desktop_voice_status(message, !result, 0);
     }
     forever_voice_download.busy = 0;
