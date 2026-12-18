@@ -101,10 +101,12 @@ opens the on-screen keyboard as before; holding 400 ms starts recording, and
 that release only finishes it. With voice off, every chord release opens the
 keyboard. The touchpad never defers: a press is an immediate left button.
 Without a press, two fingers scroll one wheel detent per 60 touch units of
-vertical travel (fingers moving up scroll down), and a two-finger touch
-released within 250 ms that moved at most 40 units from each contact's origin
-is a right click. A finger left after a two-finger touch does not move the
-cursor; a held press drags with any number of fingers.
+vertical travel (fingers moving up scroll down). A two-finger phase that ends
+within 250 ms without a press, a detent or more than 40 units of travel is a
+right click, sent when the first of the two fingers lifts: both fingers tapped
+together, or a second finger tapped beside one that moved the cursor and rests.
+Single-finger motion resumes 80 ms after such a tap and not at all in a touch
+that scrolled; a held press drags with any number of fingers.
 
 The native game-parent present bridge draws a centred red-dot **Listening**
 cue only while the recording hold is active. It reuses the compositor's 5x7

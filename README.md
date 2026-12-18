@@ -150,7 +150,7 @@ write to `/data/forever/prefix`, see [Troubleshooting](#troubleshooting).
 | **L3 + R3** (press both sticks briefly) | Opens the on-screen keyboard |
 | Hold **L3 + R3** (about 0.4 s) | Voice-to-Text: speech is typed into WoW chat |
 | Touchpad: one finger | Moves the mouse; press the touchpad to left-click or drag |
-| Touchpad: two-finger tap | Right-click |
+| Touchpad: two-finger tap, or tap a second finger while one rests | Right-click |
 | Touchpad: two-finger swipe up/down | Scrolls (mouse wheel) |
 
 The controller is turned on in WoW by default (WoW's own gamepad mode).

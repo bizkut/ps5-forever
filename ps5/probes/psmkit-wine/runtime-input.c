@@ -446,19 +446,25 @@ static void relative_click(unsigned button)
     enqueue(&mouse);
 }
 
-/* A touch session runs from the first finger down to the last finger up.
- * Without a press, two fingers scroll (one wheel detent per
- * TOUCH_SCROLL_UNITS of vertical travel; fingers moving up scroll down, as
- * the desktop pointer does), and a short, still two-finger touch is a right
- * click. Pressing the pad keeps the raw left-button drag with any number of
- * fingers. */
+/* A touch session runs from the first finger down to the last finger up;
+ * a two-finger phase runs while two fingers are down. Without a press, two
+ * fingers scroll (one wheel detent per TOUCH_SCROLL_UNITS of vertical travel;
+ * fingers moving up scroll down, as the desktop pointer does). A two-finger
+ * phase that ends within TOUCH_TAP_US without moving, scrolling or pressing
+ * is a right click when the first finger lifts: both fingers tapped together,
+ * or a second finger tapped beside a finger that moved the cursor and rests.
+ * Single-finger motion resumes TOUCH_LIFT_GRACE_US after a tap, so fingers
+ * lifting a moment apart do not nudge the cursor, and not at all in a session
+ * that scrolled. Pressing the pad drags with any number of fingers. */
 #define TOUCH_TAP_US 250000
 #define TOUCH_TAP_MOVE 40
 #define TOUCH_SCROLL_UNITS 60
+#define TOUCH_LIFT_GRACE_US 80000
 static struct touch_session
 {
-    int active, fingers, pressed, moved, scrolled, scroll;
-    uint64_t began;
+    int active, scrolled;
+    int two, two_pressed, two_moved, two_scrolled, scroll;
+    uint64_t two_began, two_ended;
     uint16_t origin_x, origin_y;
 } touch_session;
 
@@ -467,53 +473,73 @@ static void touchpad_gesture(const struct input_event *event, uint64_t now)
     unsigned touches = event->connected ? event->touches : 0;
     int pressed = event->connected && (event->code & PAD_TOUCHPAD);
     int same, dx = 0, dy = 0;
+    if (touch_session.two && touches < 2)
+    {
+        if (event->connected && !touch_session.two_pressed && !touch_session.two_moved &&
+            !touch_session.two_scrolled && now - touch_session.two_began <= TOUCH_TAP_US)
+            relative_click(PS5_DESKTOP_BUTTON_RIGHT);
+        touch_session.two = 0;
+        touch_session.two_ended = now;
+    }
     if (!touches)
     {
-        if (touch_session.active && event->connected && touch_session.fingers >= 2 &&
-            !touch_session.pressed && !touch_session.moved && !touch_session.scrolled &&
-            now - touch_session.began <= TOUCH_TAP_US)
-            relative_click(PS5_DESKTOP_BUTTON_RIGHT);
         touch_session.active = 0;
         touch_active = 0;
         return;
     }
-    if (!touch_session.active)
-        touch_session = (struct touch_session){.active = 1, .began = now};
-    if ((int)touches > touch_session.fingers) touch_session.fingers = touches;
-    if (pressed) touch_session.pressed = 1;
+    if (!touch_session.active) touch_session = (struct touch_session){.active = 1};
     /* As WoWPS5 does, raw relative motion makes the game see a mouse rather
      * than a cursor warp. Lifting/replacing a finger rebases without motion. */
     same = touch_active && touch_id == event->touch_id;
     if (same)
     {
-        int ox = (int)event->touch_x - touch_session.origin_x;
-        int oy = (int)event->touch_y - touch_session.origin_y;
         dx = (int)event->touch_x - touch_x;
         dy = (int)event->touch_y - touch_y;
-        if (ox * ox + oy * oy > TOUCH_TAP_MOVE * TOUCH_TAP_MOVE) touch_session.moved = 1;
     }
-    else
+    if (touches >= 2)
     {
-        touch_session.origin_x = event->touch_x;
-        touch_session.origin_y = event->touch_y;
-    }
-    if (touches >= 2 && !pressed)
-    {
-        touch_session.scroll += dy;
-        while (touch_session.scroll >= TOUCH_SCROLL_UNITS || touch_session.scroll <= -TOUCH_SCROLL_UNITS)
+        if (!touch_session.two)
         {
-            int sign = touch_session.scroll > 0 ? 1 : -1;
-            relative_wheel(sign * 120);
-            touch_session.scroll -= sign * TOUCH_SCROLL_UNITS;
-            touch_session.scrolled = 1;
+            touch_session.two = 1;
+            touch_session.two_began = now;
+            touch_session.two_pressed = touch_session.two_moved = touch_session.two_scrolled = 0;
+            touch_session.scroll = 0;
+            same = 0; /* The tap slop starts where this phase starts. */
+        }
+        if (!same)
+        {
+            touch_session.origin_x = event->touch_x;
+            touch_session.origin_y = event->touch_y;
+        }
+        else
+        {
+            int ox = (int)event->touch_x - touch_session.origin_x;
+            int oy = (int)event->touch_y - touch_session.origin_y;
+            if (ox * ox + oy * oy > TOUCH_TAP_MOVE * TOUCH_TAP_MOVE) touch_session.two_moved = 1;
+        }
+        if (pressed) touch_session.two_pressed = 1;
+        if (pressed)
+        {
+            if (dx || dy) relative_motion(dx * 2, dy * 2);
+        }
+        else
+        {
+            touch_session.scroll += dy;
+            while (touch_session.scroll >= TOUCH_SCROLL_UNITS || touch_session.scroll <= -TOUCH_SCROLL_UNITS)
+            {
+                int sign = touch_session.scroll > 0 ? 1 : -1;
+                relative_wheel(sign * 120);
+                touch_session.scroll -= sign * TOUCH_SCROLL_UNITS;
+                touch_session.two_scrolled = touch_session.scrolled = 1;
+            }
         }
     }
     else
     {
+        int settling = touch_session.two_ended && now - touch_session.two_ended < TOUCH_LIFT_GRACE_US;
         touch_session.scroll = 0;
-        /* The finger left behind after a two-finger scroll or tap does not
-         * jerk the cursor; a held press always drags. */
-        if ((dx || dy) && (pressed || touch_session.fingers < 2)) relative_motion(dx * 2, dy * 2);
+        if ((dx || dy) && (pressed || (!touch_session.scrolled && !settling)))
+            relative_motion(dx * 2, dy * 2);
     }
     touch_active = 1;
     touch_id = event->touch_id;

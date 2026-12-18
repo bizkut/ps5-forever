@@ -639,80 +639,110 @@ static void test_touchpad_gestures(void)
     pad.touches = 2; pad.touch_x = 503; pad.touch_y = 402;
     route_pad(&pad, now + 10000, NULL);
     route_pad(&pad, now + 10000, NULL); /* The poll loop replays the cached sample. */
-    pad.touches = 1; pad.touch_id = 2; pad.touch_x = 700; /* First finger lifts first. */
+    /* One finger lifts first: the click comes as the two-finger phase ends,
+     * and the remaining finger's wobble while settling does not move. */
+    pad.touches = 1; pad.touch_id = 2; pad.touch_x = 700;
     route_pad(&pad, now + 110000, NULL);
-    expect_no_input();
-    pad.touches = 0;
-    route_pad(&pad, now + 120000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 0, 0, 0, 0);
     expect_no_input();
+    pad.touch_x = 706; route_pad(&pad, now + 115000, NULL);
+    expect_no_input();
+    pad.touches = 0;
+    route_pad(&pad, now + 120000, NULL);
     route_pad(&pad, now + 130000, NULL); /* Only once per touch. */
+    expect_no_input();
+
+    /* Move with one finger, then tap a second finger beside it without
+     * lifting the first: a right click where the cursor rests, and the
+     * first finger moves the cursor again once the tap has settled. */
+    pad.touches = 1; pad.touch_id = 10; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now + 600000, NULL);
+    pad.touch_x = 560; route_pad(&pad, now + 650000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 120, 0, 0);
+    pad.touch_x = 600; route_pad(&pad, now + 1000000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 80, 0, 0);
+    pad.touches = 2; pad.touch_x = 601; /* Second finger lands; the first rests. */
+    route_pad(&pad, now + 1100000, NULL);
+    expect_no_input();
+    pad.touches = 1; pad.touch_x = 602; /* Second finger lifts. */
+    route_pad(&pad, now + 1200000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 0, 0, 0, 0);
+    expect_no_input();
+    pad.touch_x = 610; route_pad(&pad, now + 1250000, NULL); /* Still settling. */
+    expect_no_input();
+    pad.touch_x = 620; route_pad(&pad, now + 1300000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 20, 0, 0);
+    /* A second-finger touch longer than a tap is not a click. */
+    pad.touches = 2; route_pad(&pad, now + 1400000, NULL);
+    pad.touches = 1; route_pad(&pad, now + 1400000 + TOUCH_TAP_US + 1, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1800000, NULL);
     expect_no_input();
 
     /* A one-finger tap does nothing: only a press clicks. */
     pad.touches = 1; pad.touch_id = 3; pad.touch_x = 500; pad.touch_y = 400;
-    route_pad(&pad, now + 200000, NULL);
-    pad.touches = 0; route_pad(&pad, now + 250000, NULL);
+    route_pad(&pad, now + 1850000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1860000, NULL);
     expect_no_input();
 
     /* A two-finger rest longer than a tap is not a click. */
     pad.touches = 2; pad.touch_id = 4;
-    route_pad(&pad, now + 300000, NULL);
-    pad.touches = 0; route_pad(&pad, now + 300000 + TOUCH_TAP_US + 1, NULL);
+    route_pad(&pad, now + 1900000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1900000 + TOUCH_TAP_US + 1, NULL);
     expect_no_input();
 
     /* Two fingers moving more than the tap slop, short of a detent: neither. */
     pad.touches = 2; pad.touch_id = 5; pad.touch_x = 500; pad.touch_y = 400;
-    route_pad(&pad, now + 1000000, NULL);
+    route_pad(&pad, now + 3000000, NULL);
     pad.touch_x = 545;
-    route_pad(&pad, now + 1010000, NULL);
-    pad.touches = 0; route_pad(&pad, now + 1050000, NULL);
+    route_pad(&pad, now + 3010000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 3050000, NULL);
     expect_no_input();
 
     /* Two-finger swipe: fingers moving up scroll down, one detent per
      * TOUCH_SCROLL_UNITS, remainder kept; no cursor motion, no click. */
     pad.touches = 2; pad.touch_id = 6; pad.touch_x = 500; pad.touch_y = 600;
-    route_pad(&pad, now + 2000000, NULL);
-    pad.touch_y = 560; route_pad(&pad, now + 2010000, NULL);
+    route_pad(&pad, now + 4000000, NULL);
+    pad.touch_y = 560; route_pad(&pad, now + 4010000, NULL);
     expect_no_input();
-    pad.touch_y = 470; route_pad(&pad, now + 2020000, NULL);
+    pad.touch_y = 470; route_pad(&pad, now + 4020000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
     expect_no_input();
-    pad.touch_y = 520; route_pad(&pad, now + 2030000, NULL); /* -10 + 50: no detent yet. */
+    pad.touch_y = 520; route_pad(&pad, now + 4030000, NULL); /* -10 + 50: no detent yet. */
     expect_no_input();
-    pad.touch_y = 540; route_pad(&pad, now + 2040000, NULL);
+    pad.touch_y = 540; route_pad(&pad, now + 4040000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, 120);
     /* The finger left behind does not move the cursor; no tap on lift. */
-    pad.touches = 1; pad.touch_x = 600; route_pad(&pad, now + 2050000, NULL);
-    pad.touch_x = 650; route_pad(&pad, now + 2060000, NULL);
-    pad.touches = 0; route_pad(&pad, now + 2070000, NULL);
+    pad.touches = 1; pad.touch_x = 600; route_pad(&pad, now + 4050000, NULL);
+    pad.touch_x = 650; route_pad(&pad, now + 4060000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 4070000, NULL);
     expect_no_input();
 
     /* One finger moves the cursor as before. */
     pad.touches = 1; pad.touch_id = 7; pad.touch_x = 500; pad.touch_y = 400;
-    route_pad(&pad, now + 3000000, NULL);
-    pad.touch_x = 505; pad.touch_y = 390; route_pad(&pad, now + 3010000, NULL);
+    route_pad(&pad, now + 5000000, NULL);
+    pad.touch_x = 505; pad.touch_y = 390; route_pad(&pad, now + 5010000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 10, -20, 0);
-    pad.touches = 0; route_pad(&pad, now + 3020000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 5020000, NULL);
     expect_no_input();
 
     /* A two-finger press is a left click and drag, never a tap or scroll. */
     pad.touches = 2; pad.touch_id = 8; pad.touch_x = 500; pad.touch_y = 400;
-    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 4000000, NULL);
+    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 6000000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 1, 0, 0, 0);
-    pad.touch_y = 300; route_pad(&pad, now + 4010000, NULL);
+    pad.touch_y = 300; route_pad(&pad, now + 6010000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 0, -200, 0);
-    pad.code = 0; route_pad(&pad, now + 4020000, NULL);
+    pad.code = 0; route_pad(&pad, now + 6020000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 0, 0, 0, 0);
-    pad.touches = 0; route_pad(&pad, now + 4030000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 6030000, NULL);
     expect_no_input();
 
     /* A disconnect ends the touch without a click. */
-    pad.touches = 2; pad.touch_id = 9; route_pad(&pad, now + 5000000, NULL);
-    pad.connected = 0; route_pad(&pad, now + 5010000, NULL);
-    pad.connected = 1; pad.touches = 0; route_pad(&pad, now + 5020000, NULL);
+    pad.touches = 2; pad.touch_id = 9; route_pad(&pad, now + 7000000, NULL);
+    pad.connected = 0; route_pad(&pad, now + 7010000, NULL);
+    pad.connected = 1; pad.touches = 0; route_pad(&pad, now + 7020000, NULL);
     expect_no_input();
     assert(voice_setting_reads == reads); /* The touchpad never starts Voice-to-Text. */
     voice_test_setting = NULL;
