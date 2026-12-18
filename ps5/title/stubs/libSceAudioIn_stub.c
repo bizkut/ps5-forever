@@ -1,5 +1,5 @@
 /* Link metadata only for the resident libSceAudioIn system module.
- * The product game parent captures only while the touchpad is held. */
+ * The product game parent captures only while L3+R3 is held. */
 __asm__(".global sceAudioInInit\n.type sceAudioInInit @function\nsceAudioInInit:\n");
 __asm__(".global sceAudioInOpen\n.type sceAudioInOpen @function\nsceAudioInOpen:\n");
 __asm__(".global sceAudioInInput\n.type sceAudioInInput @function\nsceAudioInInput:\n");

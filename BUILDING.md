@@ -95,11 +95,18 @@ the SDK `isascii` compatibility header, no-host-libm override, `GGML_MAX_NAME=16
 and 192 MiB CPU / 128 MiB Vulkan allocation-block limits. The speech model is
 downloaded at runtime, never bundled into the dependency or release archives.
 
-The game-parent hold classifier allows an 80-touch-unit radial excursion from
-the press origin before 400 ms (not accumulated finger travel). A change in
-contact ID or touch count rebases that origin instead of counting as movement.
-After recording starts, touchpad motion and button state stay suppressed until
-release, even if the finger moves beyond the slop.
+In the game parent, Voice-to-Text is held on the debounced L3+R3 chord (40 ms
+release debounce). A release before 400 ms, timed to the physical release,
+opens the on-screen keyboard as before; holding 400 ms starts recording, and
+that release only finishes it. With voice off, every chord release opens the
+keyboard. The touchpad never defers: a press is an immediate left button.
+Without a press, two fingers scroll one wheel detent per 60 touch units of
+vertical travel (fingers moving up scroll down). A two-finger phase that ends
+within 250 ms without a press, a detent or more than 40 units of travel is a
+right click, sent when the first of the two fingers lifts: both fingers tapped
+together, or a second finger tapped beside one that moved the cursor and rests.
+Single-finger motion resumes 80 ms after such a tap and not at all in a touch
+that scrolled; a held press drags with any number of fingers.
 
 The native game-parent present bridge draws a centred red-dot **Listening**
 cue only while the recording hold is active. It reuses the compositor's 5x7
@@ -125,12 +132,12 @@ ST2084 10-bit uses the PQ palette (200-nit white). Other formats skip the cue.
 Each visible recording session logs `voice overlay format=<VkFormat> shown=<0|1>`
 once, with no transcript or microphone data.
 
-At the first touchpad press the game parent logs
+At the first L3+R3 hold the game parent logs
 `voice setting path=/data/forever/prefix/drive_c/wineps5-voice.txt rc=<errno>`.
 Every press end logs
-`voice hold enabled=<0|1> result=<passthrough|click|drag|record> held_ms=<uint> max_move=<uint> setting_rc=<errno>`.
+`voice hold enabled=<0|1> result=<passthrough|tap|record> held_ms=<uint> max_move=0 setting_rc=<errno>`.
 The setting result is the `fopen` errno (0 on success, -1 if not attempted);
-`max_move` is the peak radial excursion rounded up to an integer touch unit.
+`max_move` is kept for log compatibility and is always 0 for the chord.
 These diagnostics contain neither setting-file contents nor audio/transcript text.
 
 All native downloads disable sceHttp2 automatic redirects, which can return

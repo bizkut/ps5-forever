@@ -424,24 +424,120 @@ static void relative_motion(int dx, int dy)
     enqueue(&mouse);
 }
 
-static void touchpad_motion(const struct input_event *event)
+static void relative_wheel(int dy)
 {
+    struct ps5_desktop_mouse mouse = {
+        .header = {PS5_DESKTOP_MOUSE, sizeof(mouse)},
+        .kind = PS5_DESKTOP_MOUSE_WHEEL | PS5_TITLE_MOUSE_RELATIVE,
+        .wheel_y = dy,
+    };
+    enqueue(&mouse);
+}
+
+static void relative_click(unsigned button)
+{
+    struct ps5_desktop_mouse mouse = {
+        .header = {PS5_DESKTOP_MOUSE, sizeof(mouse)},
+        .kind = PS5_DESKTOP_MOUSE_BUTTON | PS5_TITLE_MOUSE_RELATIVE,
+        .button = button, .down = 1,
+    };
+    enqueue(&mouse);
+    mouse.down = 0;
+    enqueue(&mouse);
+}
+
+/* Two fingers scroll; a short, still two-finger touch is a right click.
+ * After it, one finger stays still briefly so a staggered lift does not
+ * nudge the cursor, and for the rest of a session that scrolled. */
+#define TOUCH_TAP_US 250000
+#define TOUCH_TAP_MOVE 40
+#define TOUCH_SCROLL_UNITS 60
+#define TOUCH_LIFT_GRACE_US 80000
+static struct touch_session
+{
+    int active, scrolled;
+    int two, two_pressed, two_moved, two_scrolled, scroll;
+    uint64_t two_began, two_ended;
+    uint16_t origin_x, origin_y;
+} touch_session;
+
+static void touchpad_gesture(const struct input_event *event, uint64_t now)
+{
+    unsigned touches = event->connected ? event->touches : 0;
+    int pressed = event->connected && (event->code & PAD_TOUCHPAD);
+    int same, dx = 0, dy = 0;
+    if (touch_session.two && touches < 2)
+    {
+        if (event->connected && !touch_session.two_pressed && !touch_session.two_moved &&
+            !touch_session.two_scrolled && now - touch_session.two_began <= TOUCH_TAP_US)
+            relative_click(PS5_DESKTOP_BUTTON_RIGHT);
+        touch_session.two = 0;
+        touch_session.two_ended = now;
+    }
+    if (!touches)
+    {
+        touch_session.active = 0;
+        touch_active = 0;
+        return;
+    }
+    if (!touch_session.active) touch_session = (struct touch_session){.active = 1};
     /* As WoWPS5 does, raw relative motion makes the game see a mouse rather
      * than a cursor warp. Lifting/replacing a finger rebases without motion. */
-    if (event->connected && event->touches)
+    same = touch_active && touch_id == event->touch_id;
+    if (same)
     {
-        if (touch_active && touch_id == event->touch_id)
-        {
-            int dx = ((int)event->touch_x - touch_x) * 2;
-            int dy = ((int)event->touch_y - touch_y) * 2;
-            if (dx || dy) relative_motion(dx, dy);
-        }
-        touch_active = 1;
-        touch_id = event->touch_id;
-        touch_x = event->touch_x;
-        touch_y = event->touch_y;
+        dx = (int)event->touch_x - touch_x;
+        dy = (int)event->touch_y - touch_y;
     }
-    else touch_active = 0;
+    if (touches >= 2)
+    {
+        if (!touch_session.two)
+        {
+            touch_session.two = 1;
+            touch_session.two_began = now;
+            touch_session.two_pressed = touch_session.two_moved = touch_session.two_scrolled = 0;
+            touch_session.scroll = 0;
+            same = 0;
+        }
+        if (!same)
+        {
+            touch_session.origin_x = event->touch_x;
+            touch_session.origin_y = event->touch_y;
+        }
+        else
+        {
+            int ox = (int)event->touch_x - touch_session.origin_x;
+            int oy = (int)event->touch_y - touch_session.origin_y;
+            if (ox * ox + oy * oy > TOUCH_TAP_MOVE * TOUCH_TAP_MOVE) touch_session.two_moved = 1;
+        }
+        if (pressed) touch_session.two_pressed = 1;
+        if (pressed)
+        {
+            if (dx || dy) relative_motion(dx * 2, dy * 2);
+        }
+        else
+        {
+            touch_session.scroll += dy;
+            while (touch_session.scroll >= TOUCH_SCROLL_UNITS || touch_session.scroll <= -TOUCH_SCROLL_UNITS)
+            {
+                int sign = touch_session.scroll > 0 ? 1 : -1;
+                relative_wheel(sign * 120);
+                touch_session.scroll -= sign * TOUCH_SCROLL_UNITS;
+                touch_session.two_scrolled = touch_session.scrolled = 1;
+            }
+        }
+    }
+    else
+    {
+        int settling = touch_session.two_ended && now - touch_session.two_ended < TOUCH_LIFT_GRACE_US;
+        touch_session.scroll = 0;
+        if ((dx || dy) && (pressed || (!touch_session.scrolled && !settling)))
+            relative_motion(dx * 2, dy * 2);
+    }
+    touch_active = 1;
+    touch_id = event->touch_id;
+    touch_x = event->touch_x;
+    touch_y = event->touch_y;
 }
 
 static void on_pointer(const struct pointer_event *event, void *context)
@@ -490,8 +586,8 @@ static void on_pointer(const struct pointer_event *event, void *context)
 /* A one-sample drop shorter than this is controller flicker, not release. */
 #define OSK_CHORD_RELEASE_US 40000
 
-/* L3+R3 remains the on-screen keyboard chord. It acts only after a stable
- * release, so neither thumb button reaches WoW while the chord is held. */
+/* L3+R3 is the on-screen keyboard and Voice-to-Text chord. It acts only
+ * after a stable release, so neither thumb button reaches WoW while it is held. */
 static int osk_chord_update(unsigned raw, int connected, uint64_t now)
 {
     int both = connected && (raw & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3);
@@ -760,8 +856,13 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
 {
     struct input_event pointer = *event, state = *event;
     unsigned buttons;
-    enum voice_hold_phase previous_hold = voice_hold.phase;
-    int new_hold = (event->code & PAD_TOUCHPAD) && voice_hold.phase == VOICE_IDLE;
+    uint64_t released_at = osk_chord_drop_at;
+    int chord_released = osk_chord_update(event->code, event->connected, now);
+    int chord_down = osk_chord_active && !chord_released;
+    /* Time the hold to the physical release, not the debounced one. */
+    uint64_t hold_now = chord_released ? released_at :
+                        osk_chord_dropping ? osk_chord_drop_at : now;
+    int new_hold = chord_down && voice_hold.phase == VOICE_IDLE;
     int enabled = 0;
     if (new_hold)
     {
@@ -773,14 +874,13 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         }
     }
     struct voice_hold_result voice = voice_hold_update(&voice_hold,
-        !!(event->code & PAD_TOUCHPAD), event->connected, event->touches,
-        event->touch_id, event->touch_x, event->touch_y, now, enabled);
+        chord_down, event->connected, 0, 0, 0, 0, hold_now, enabled);
     if (voice.ended != VOICE_IDLE)
     {
         const char *result = voice.ended == VOICE_PASSTHROUGH ? "passthrough" :
-            voice.ended == VOICE_DRAG ? "drag" : voice.ended == VOICE_RECORDING ? "record" : "click";
+            voice.ended == VOICE_RECORDING ? "record" : "tap";
         io_log("voice hold enabled=%d result=%s held_ms=%u max_move=%u setting_rc=%d",
-            voice_hold.enabled, result, (unsigned)((now - voice_hold.pressed_us) / 1000),
+            voice_hold.enabled, result, (unsigned)((hold_now - voice_hold.pressed_us) / 1000),
             voice_hold_max_move(&voice_hold), voice_setting_rc);
     }
     voice_controls(event->code, 0, new_hold);
@@ -811,7 +911,7 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         pw_voice_start();
         if (!++voice_overlay_sequence) ++voice_overlay_sequence;
         atomic_store_explicit(&voice_overlay_recording,
-            (event->code & PAD_TOUCHPAD) ? voice_overlay_sequence : 0, memory_order_relaxed);
+            chord_down ? voice_overlay_sequence : 0, memory_order_relaxed);
         voice_pulse(1, now);
     }
     if (voice.actions & VOICE_FINISH)
@@ -819,16 +919,7 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         atomic_store_explicit(&voice_overlay_recording, 0, memory_order_relaxed);
         pw_voice_finish();
     }
-    if (voice.actions & VOICE_CLICK)
-    {
-        struct pointer_event click = {.kind = POINTER_BUTTON, .code = MOUSE_LEFT, .down = 1};
-        usb_mouse = 1;
-        on_pointer(&click, context);
-        click.down = 0;
-        on_pointer(&click, context);
-        usb_mouse = 0;
-    }
-    if (osk_chord_update(event->code, event->connected, now))
+    if (chord_released && voice.ended != VOICE_RECORDING)
     {
         io_log("title pad chord action=osk");
         if (user >= 0) ime_resume(user);
@@ -856,24 +947,7 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         pointer.code = event->code & PAD_TOUCHPAD;
         pointer.lx = pointer.ly = pointer.rx = pointer.ry = 128;
     }
-    if (voice.suppress_touch) pointer.code &= ~PAD_TOUCHPAD;
-    if (previous_hold == VOICE_DEFERRED && voice_hold.phase == VOICE_DRAG)
-    {
-        /* Deliver the withheld down before the accumulated drag, rather than
-         * rebasing at the threshold and turning a small drag into a click. */
-        pointer.touches = 0;
-        usb_mouse = 1;
-        pointer_input(&pointer, on_pointer, context);
-        usb_mouse = 0;
-        touch_active = !!event->touches;
-        touch_id = event->touch_id;
-        touch_x = voice_hold.x;
-        touch_y = voice_hold.y;
-        touchpad_motion(event);
-        return;
-    }
-    if (!voice.suppress_motion) touchpad_motion(event);
-    else touch_active = 0;
+    touchpad_gesture(event, now);
     /* GPU touchpad motion is handled above, not the product's absolute
      * trackpad/two-finger path. Zero touches makes every pad press a left
      * click; retaining PAD_TOUCHPAD also keeps that movie-skip escape hatch

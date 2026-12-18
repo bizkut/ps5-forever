@@ -39,6 +39,7 @@ static char ime_initial_text[VOICE_TEXT_BYTES];
 static int ime_show_result;
 static int voice_fopen_errno = ENOENT;
 static unsigned voice_setting_line_count, voice_hold_line_count;
+static char voice_hold_line[512];
 static const char *mouse_test_setting;
 static unsigned mouse_setting_reads, input_start_calls;
 static FILE *test_voice_fopen(const char *path, const char *mode)
@@ -171,7 +172,11 @@ void io_log(const char *format, ...)
     vsnprintf(logged_line, sizeof(logged_line), format, args);
     va_end(args);
     if (strstr(logged_line, "voice setting path=") == logged_line) voice_setting_line_count++;
-    if (strstr(logged_line, "voice hold enabled=") == logged_line) voice_hold_line_count++;
+    if (strstr(logged_line, "voice hold enabled=") == logged_line)
+    {
+        voice_hold_line_count++;
+        snprintf(voice_hold_line, sizeof(voice_hold_line), "%s", logged_line);
+    }
     if (testing_poll)
     {
         size_t length = strlen(logged_output);
@@ -383,10 +388,27 @@ static void expect_voice(unsigned flags, unsigned erase, const char *value)
     assert(edit->flags == flags && edit->erase == erase && edit->length == length);
     assert(!memcmp(edit->text, expected, length * sizeof(*expected)));
 }
+static void expect_mouse(unsigned kind, unsigned button, int down, int x, int y, int wheel)
+{
+    union ps5_title_input event;
+    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
+    assert(event.header.type == PS5_DESKTOP_MOUSE);
+    assert(event.mouse.kind == (kind | PS5_TITLE_MOUSE_RELATIVE));
+    if (kind == PS5_DESKTOP_MOUSE_BUTTON)
+        assert(event.mouse.button == button && (int)event.mouse.down == down);
+    if (kind == PS5_DESKTOP_MOUSE_MOVE) assert(event.mouse.x == x && event.mouse.y == y);
+    if (kind == PS5_DESKTOP_MOUSE_WHEEL) assert(!event.mouse.wheel_x && event.mouse.wheel_y == wheel);
+}
+static void expect_no_input(void)
+{
+    union ps5_title_input event;
+    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
+}
+
 static void test_voice_routing(void)
 {
-    struct input_event pad = {.kind = INPUT_PAD, .connected = 1, .touches = 1,
-        .touch_x = 100, .touch_y = 100, .code = PAD_TOUCHPAD,
+    const unsigned chord = PAD_L3 | PAD_R3;
+    struct input_event pad = {.kind = INPUT_PAD, .connected = 1, .code = chord,
         .lx = 128, .ly = 128, .rx = 128, .ry = 128};
     union ps5_title_input event;
     uint64_t now = input_now_us() + 400000000;
@@ -398,28 +420,34 @@ static void test_voice_routing(void)
     voice_setting_logged = 0;
     voice_setting_line_count = voice_hold_line_count = 0;
     voice_test_setting = "voice=on";
+    osk_open = 0;
     unsigned reads = voice_setting_reads, captures = voice_captures, discards = voice_discards;
     unsigned warmups = voice_warmup_requests;
+    int osk_before = osk_calls;
     route_pad(&pad, now, NULL);
     assert(voice_captures == captures + 1 && voice_setting_reads == reads + 1);
     assert(voice_warmup_requests == warmups + 1); /* Warm during deferral, not at visibility. */
     assert(!pw_title_voice_overlay()); /* Deferring a press is not recording. */
     assert(voice_setting_line_count == 1 && voice_setting_rc == 0);
     assert(strstr(logged_line, "voice setting path=/data/forever/prefix/drive_c/wineps5-voice.txt rc=0"));
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    pad.touch_x = 180; /* Still held: the complete 80-unit roll is deferred. */
-    route_pad(&pad, now + 399000, NULL);
-    assert(!voice_starts);
-    assert(!pw_title_voice_overlay());
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    pad.code = 0; pad.touches = 0; pad.touch_x = pad.touch_y = 0;
-    route_pad(&pad, now + 399000, NULL);
-    assert(voice_discards == discards + 1 && !voice_finishes);
+    expect_no_input();
+    route_pad(&pad, now + 380000, NULL);
+    assert(!voice_starts && !pw_title_voice_overlay());
+    /* A 380 ms tap whose debounced release lands after 400 ms. */
+    pad.code = 0;
+    route_pad(&pad, now + 380000, NULL);
+    route_pad(&pad, now + 410000, NULL);
+    assert(!voice_starts && osk_calls == osk_before);
+    route_pad(&pad, now + 420000, NULL);
+    assert(!voice_starts && !voice_finishes && voice_discards == discards + 1);
+    assert(osk_calls == osk_before + 1 && osk_open);
     assert(voice_hold_line_count == 1);
-    assert(!strcmp(logged_line, "voice hold enabled=1 result=click held_ms=399 max_move=80 setting_rc=0"));
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && event.mouse.down);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.mouse.down);
-    pad.code = PAD_TOUCHPAD; pad.touches = 1; pad.touch_x = pad.touch_y = 100;
+    assert(!strcmp(voice_hold_line, "voice hold enabled=1 result=tap held_ms=380 max_move=0 setting_rc=0"));
+    assert(!strcmp(logged_line, "title pad chord action=osk"));
+    expect_no_input();
+    osk_open = 0;
+    /* Holding records; the touchpad still moves the cursor. */
+    pad.code = chord;
     route_pad(&pad, now + 500000, NULL);
     route_pad(&pad, now + 900000, NULL);
     assert(voice_starts == 1);
@@ -427,19 +455,21 @@ static void test_voice_routing(void)
     assert(overlay_session);
     voice_tick(now + 900000);
     expect_voice(PS5_DESKTOP_VOICE_ENTER_BEFORE, 0, "");
-    pad.touch_x = 1800; pad.touch_y = 900;
+    pad.touches = 1; pad.touch_id = 4; pad.touch_x = pad.touch_y = 100;
     route_pad(&pad, now + 950000, NULL);
-    assert(voice_hold.phase == VOICE_RECORDING);
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    pad.touch_id++; pad.touches = 2;
+    pad.touch_x = 110;
     route_pad(&pad, now + 951000, NULL);
-    assert(voice_hold.phase == VOICE_RECORDING);
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    pad.touch_id++; pad.touches = 1;
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 20, 0, 0);
+    pad.touches = 0;
+    route_pad(&pad, now + 951500, NULL);
+    /* A one-sample chord flicker does not end the recording. */
+    pad.code = PAD_L3;
     route_pad(&pad, now + 952000, NULL);
+    pad.code = chord;
+    route_pad(&pad, now + 953000, NULL);
     assert(voice_hold.phase == VOICE_RECORDING);
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    assert(pw_title_voice_overlay() == overlay_session); /* Recording stays visible despite motion. */
+    expect_no_input();
+    assert(pw_title_voice_overlay() == overlay_session);
     assert(voice_setting_line_count == 1); /* First-press path log is lifetime-once. */
     voice_result = (struct pw_voice_result){.text = "hello"};
     voice_result_ready = 1; voice_tick(now + 901000);
@@ -468,48 +498,53 @@ static void test_voice_routing(void)
     for (unsigned i = 1; i < VOICE_QUEUE_SIZE; i++) expect_voice(0, 0, "");
     expect_voice(0, 0, "world");
     while (pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0)) {}
+    osk_before = osk_calls;
     pad.code = 0; route_pad(&pad, now + 1000000, NULL);
+    assert(!voice_finishes && pw_title_voice_overlay());
+    route_pad(&pad, now + 1040000, NULL);
     assert(voice_finishes == 1);
+    assert(osk_calls == osk_before);
+    assert(!strcmp(voice_hold_line, "voice hold enabled=1 result=record held_ms=500 max_move=0 setting_rc=0"));
     assert(!pw_title_voice_overlay()); /* Release hides before final text admission. */
     voice_result = (struct pw_voice_result){.final = 1, .text = "help"};
-    voice_result_ready = 1; voice_tick(now + 1001000);
+    voice_result_ready = 1; voice_tick(now + 1041000);
     expect_voice(0, 7, "p");
     assert(voice_pending.active);
     assert(!pw_title_voice_overlay()); /* Pending text is never a visible cue. */
-    pad.code = PAD_R1; route_pad(&pad, now + 1002000, NULL);
-    voice_tick(now + 1002000);
+    pad.code = PAD_R1; route_pad(&pad, now + 1042000, NULL);
+    voice_tick(now + 1042000);
     expect_voice(PS5_DESKTOP_VOICE_ESCAPE_BEFORE | PS5_DESKTOP_VOICE_ENTER_BEFORE, 0, "/s help");
     ime_show_result = -1;
-    pad.code = PAD_SQUARE; route_pad(&pad, now + 1003000, NULL);
-    voice_tick(now + 1003000);
+    pad.code = PAD_SQUARE; route_pad(&pad, now + 1043000, NULL);
+    voice_tick(now + 1043000);
     assert(!voice_ime && !osk_open && voice_pending.active && voice_pending.prefix == 1);
-    pad.code = 0; route_pad(&pad, now + 1003100, NULL);
+    pad.code = 0; route_pad(&pad, now + 1043100, NULL);
     ime_show_result = 0;
-    pad.code = PAD_SQUARE; route_pad(&pad, now + 1003200, NULL);
-    voice_tick(now + 1003200);
+    pad.code = PAD_SQUARE; route_pad(&pad, now + 1043200, NULL);
+    voice_tick(now + 1043200);
     assert(voice_ime && osk_open && !strcmp(ime_initial_text, "/s help"));
     struct ime_edit capacity_edit = {.length = VOICE_TEXT_UNITS};
     memset(ime_initial_text, 'a', VOICE_TEXT_UNITS);
     assert(!pw_title_voice_overlay());
     ime_initial_text[VOICE_TEXT_UNITS] = 0;
-    route_ime(&capacity_edit); voice_tick(now + 1003300);
+    route_ime(&capacity_edit); voice_tick(now + 1043300);
     expect_voice(0, 7, ime_initial_text);
     assert(voice_typed_length == VOICE_TEXT_UNITS);
     memcpy(ime_initial_text + VOICE_TEXT_UNITS - 2, "\xf0\x9f\x98\x80", 5);
-    route_ime(&capacity_edit); voice_tick(now + 1003400);
+    route_ime(&capacity_edit); voice_tick(now + 1043400);
     expect_voice(0, 2, "\xf0\x9f\x98\x80");
     assert(voice_typed_length == VOICE_TEXT_UNITS && voice_typed[511] == 0xde00);
     strcpy(ime_initial_text, "/s help");
-    route_ime(&capacity_edit); voice_tick(now + 1003500);
+    route_ime(&capacity_edit); voice_tick(now + 1043500);
     expect_voice(0, 511, "/s help");
     strcpy(ime_initial_text, "/s hel!");
     struct ime_edit edit = {.erase = 1, .length = 1, .text = {'!'}, .enter = 1};
-    route_ime(&edit); voice_tick(now + 1004000);
+    route_ime(&edit); voice_tick(now + 1044000);
     expect_voice(PS5_DESKTOP_VOICE_ENTER_AFTER, 1, "!");
     assert(!voice_chat_open && !voice_ime);
     osk_open = 0;
     pad.code = 0; route_pad(&pad, now + 1100000, NULL);
-    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 1200000, NULL);
+    pad.code = chord; route_pad(&pad, now + 1200000, NULL);
     route_pad(&pad, now + 1600000, NULL); voice_tick(now + 1600000);
     expect_voice(PS5_DESKTOP_VOICE_ENTER_BEFORE, 0, "");
     voice_result = (struct pw_voice_result){.final = 1, .muted = 1};
@@ -518,9 +553,10 @@ static void test_voice_routing(void)
     assert(!voice_pending.active && !voice_chat_open && voice_pulses == 3);
     assert(!pw_title_voice_overlay()); /* A failed/muted session does not leave the cue visible. */
     pad.code = 0; route_pad(&pad, now + 1700000, NULL);
+    route_pad(&pad, now + 1740000, NULL);
     /* A physical key takes over a live draft: no stale voice mutation or
      * Escape is allowed to clobber the user's text, including queued edits. */
-    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 1800000, NULL);
+    pad.code = chord; route_pad(&pad, now + 1800000, NULL);
     route_pad(&pad, now + 2200000, NULL); voice_tick(now + 2200000);
     expect_voice(PS5_DESKTOP_VOICE_ENTER_BEFORE, 0, "");
     voice_result = (struct pw_voice_result){.text = "hello"};
@@ -532,41 +568,173 @@ static void test_voice_routing(void)
     assert(!pw_title_voice_overlay()); /* Physical keyboard takeover hides immediately. */
     assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
     assert(event.header.type == PS5_DESKTOP_KEY && event.key.usage == 0x2a);
-    assert(!pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
+    expect_no_input();
     key.down = 0; on_input(&key, NULL);
     assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.key.down);
+    osk_before = osk_calls;
     pad.code = 0; route_pad(&pad, now + 2300000, NULL);
-    /* Crossing the movement threshold replays down THEN all deferred motion. */
-    pad.touch_x = pad.touch_y = 100; pad.touch_id = 7;
+    route_pad(&pad, now + 2340000, NULL);
+    assert(osk_calls == osk_before);
+    /* With voice on, a touchpad press is still an immediate left click. */
+    reads = voice_setting_reads; captures = voice_captures;
+    pad.touches = 1; pad.touch_id = 7; pad.touch_x = pad.touch_y = 100;
     pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 2400000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 1, 0, 0, 0);
     pad.touch_x = 181; route_pad(&pad, now + 2500000, NULL);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && event.mouse.down);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
-    assert(event.mouse.kind == (PS5_DESKTOP_MOUSE_MOVE | PS5_TITLE_MOUSE_RELATIVE) && event.mouse.x == 162);
-    pad.code = 0; route_pad(&pad, now + 2501000, NULL);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.mouse.down);
-    assert(!strcmp(logged_line, "voice hold enabled=1 result=drag held_ms=101 max_move=81 setting_rc=0"));
-    /* Voice disabled preserves the raw touchpad click even with IME open. */
-    voice_test_setting = "voice=off"; osk_open = 1;
-    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 2600000, NULL);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && event.mouse.down);
-    pad.code = 0; route_pad(&pad, now + 2601000, NULL);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.mouse.down);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 162, 0, 0);
+    pad.code = 0; pad.touches = 0; route_pad(&pad, now + 2501000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 0, 0, 0, 0);
+    expect_no_input();
+    assert(voice_setting_reads == reads && voice_captures == captures);
+    /* Voice disabled: a long chord hold still opens the keyboard. */
+    voice_test_setting = "voice=off";
+    unsigned starts = voice_starts;
+    osk_before = osk_calls;
+    pad.code = chord; route_pad(&pad, now + 2600000, NULL);
+    route_pad(&pad, now + 3600000, NULL);
+    assert(voice_starts == starts && voice_captures == captures);
+    pad.code = 0; route_pad(&pad, now + 3600000, NULL);
+    route_pad(&pad, now + 3640000, NULL);
+    assert(osk_calls == osk_before + 1);
+    assert(!strcmp(voice_hold_line, "voice hold enabled=0 result=passthrough held_ms=1000 max_move=0 setting_rc=0"));
     osk_open = 0; voice_test_setting = NULL;
     /* The errno diagnostics distinguish a game-parent open failure from
      * a valid voice=off file, without exposing any setting file content. */
     voice_setting_logged = 0;
     voice_fopen_errno = EACCES;
-    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 2700000, NULL);
+    pad.code = chord; route_pad(&pad, now + 3700000, NULL);
     assert(voice_setting_rc == EACCES && voice_setting_line_count == 2);
     assert(strstr(logged_line, "voice setting path="));
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && event.mouse.down);
-    pad.code = 0; route_pad(&pad, now + 2701000, NULL);
-    assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.mouse.down);
-    assert(strstr(logged_line, "voice hold enabled=0 result=passthrough held_ms=1 max_move=0 setting_rc="));
+    pad.code = 0; route_pad(&pad, now + 3701000, NULL);
+    route_pad(&pad, now + 3741000, NULL);
+    assert(osk_calls == osk_before + 2);
+    assert(strstr(voice_hold_line, "voice hold enabled=0 result=passthrough held_ms=1 max_move=0 setting_rc="));
+    osk_open = 0;
+    expect_no_input();
     int setting_rc = -1;
     voice_fopen_errno = ENOENT;
     assert(!voice_enabled(&setting_rc) && setting_rc == ENOENT);
+}
+
+static void test_touchpad_gestures(void)
+{
+    struct input_event pad = {.kind = INPUT_PAD, .connected = 1,
+        .lx = 128, .ly = 128, .rx = 128, .ry = 128};
+    union ps5_title_input event;
+    uint64_t now = input_now_us() + 900000000;
+    while (pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0)) {}
+    pointer_init(PS5_DESKTOP_WIDTH, PS5_DESKTOP_HEIGHT);
+    voice_test_setting = "voice=on";
+    unsigned reads = voice_setting_reads;
+    touch_active = 0; touch_session.active = 0;
+
+    /* Two-finger tap with a staggered landing and lift. */
+    pad.touches = 1; pad.touch_id = 1; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now, NULL);
+    pad.touches = 2; pad.touch_x = 503; pad.touch_y = 402;
+    route_pad(&pad, now + 10000, NULL);
+    route_pad(&pad, now + 10000, NULL);
+    pad.touches = 1; pad.touch_id = 2; pad.touch_x = 700;
+    route_pad(&pad, now + 110000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 0, 0, 0, 0);
+    expect_no_input();
+    pad.touch_x = 706; route_pad(&pad, now + 115000, NULL);
+    expect_no_input();
+    pad.touches = 0;
+    route_pad(&pad, now + 120000, NULL);
+    route_pad(&pad, now + 130000, NULL);
+    expect_no_input();
+
+    /* Second-finger tap beside a resting finger. */
+    pad.touches = 1; pad.touch_id = 10; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now + 600000, NULL);
+    pad.touch_x = 560; route_pad(&pad, now + 650000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 120, 0, 0);
+    pad.touch_x = 600; route_pad(&pad, now + 1000000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 80, 0, 0);
+    pad.touches = 2; pad.touch_x = 601;
+    route_pad(&pad, now + 1100000, NULL);
+    expect_no_input();
+    pad.touches = 1; pad.touch_x = 602;
+    route_pad(&pad, now + 1200000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 0, 0, 0, 0);
+    expect_no_input();
+    pad.touch_x = 610; route_pad(&pad, now + 1250000, NULL);
+    expect_no_input();
+    pad.touch_x = 620; route_pad(&pad, now + 1300000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 20, 0, 0);
+    /* A second-finger touch longer than a tap is not a click. */
+    pad.touches = 2; route_pad(&pad, now + 1400000, NULL);
+    pad.touches = 1; route_pad(&pad, now + 1400000 + TOUCH_TAP_US + 1, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1800000, NULL);
+    expect_no_input();
+
+    /* A one-finger tap does nothing: only a press clicks. */
+    pad.touches = 1; pad.touch_id = 3; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now + 1850000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1860000, NULL);
+    expect_no_input();
+
+    /* A two-finger rest longer than a tap is not a click. */
+    pad.touches = 2; pad.touch_id = 4;
+    route_pad(&pad, now + 1900000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 1900000 + TOUCH_TAP_US + 1, NULL);
+    expect_no_input();
+
+    /* Two fingers moving more than the tap slop, short of a detent: neither. */
+    pad.touches = 2; pad.touch_id = 5; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now + 3000000, NULL);
+    pad.touch_x = 545;
+    route_pad(&pad, now + 3010000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 3050000, NULL);
+    expect_no_input();
+
+    /* Two-finger swipe: fingers moving up scroll down. */
+    pad.touches = 2; pad.touch_id = 6; pad.touch_x = 500; pad.touch_y = 600;
+    route_pad(&pad, now + 4000000, NULL);
+    pad.touch_y = 560; route_pad(&pad, now + 4010000, NULL);
+    expect_no_input();
+    pad.touch_y = 470; route_pad(&pad, now + 4020000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
+    expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
+    expect_no_input();
+    pad.touch_y = 520; route_pad(&pad, now + 4030000, NULL);
+    expect_no_input();
+    pad.touch_y = 540; route_pad(&pad, now + 4040000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, 120);
+    /* The finger left behind does not move the cursor; no tap on lift. */
+    pad.touches = 1; pad.touch_x = 600; route_pad(&pad, now + 4050000, NULL);
+    pad.touch_x = 650; route_pad(&pad, now + 4060000, NULL);
+    pad.touches = 0; route_pad(&pad, now + 4070000, NULL);
+    expect_no_input();
+
+    pad.touches = 1; pad.touch_id = 7; pad.touch_x = 500; pad.touch_y = 400;
+    route_pad(&pad, now + 5000000, NULL);
+    pad.touch_x = 505; pad.touch_y = 390; route_pad(&pad, now + 5010000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 10, -20, 0);
+    pad.touches = 0; route_pad(&pad, now + 5020000, NULL);
+    expect_no_input();
+
+    /* A two-finger press is a left click and drag, never a tap or scroll. */
+    pad.touches = 2; pad.touch_id = 8; pad.touch_x = 500; pad.touch_y = 400;
+    pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 6000000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 1, 0, 0, 0);
+    pad.touch_y = 300; route_pad(&pad, now + 6010000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 0, -200, 0);
+    pad.code = 0; route_pad(&pad, now + 6020000, NULL);
+    expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_LEFT, 0, 0, 0, 0);
+    pad.touches = 0; route_pad(&pad, now + 6030000, NULL);
+    expect_no_input();
+
+    /* A disconnect ends the touch without a click. */
+    pad.touches = 2; pad.touch_id = 9; route_pad(&pad, now + 7000000, NULL);
+    pad.connected = 0; route_pad(&pad, now + 7010000, NULL);
+    pad.connected = 1; pad.touches = 0; route_pad(&pad, now + 7020000, NULL);
+    expect_no_input();
+    assert(voice_setting_reads == reads);
+    voice_test_setting = NULL;
 }
 
 static struct pointer_event wheel_event;
@@ -891,8 +1059,8 @@ int main(void)
         route_pad(&device, now + 9, NULL);
         assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0) && !event.mouse.down);
         assert(event.mouse.kind == (PS5_DESKTOP_MOUSE_BUTTON | PS5_TITLE_MOUSE_RELATIVE));
-        /* Two fingers still move the raw mouse, and a press is always left:
-         * WoW's movie can use this one escape hatch during an XInput lease. */
+        /* Pressed, two fingers still move the raw mouse, and a press is always
+         * left: WoW's movie can use this one escape hatch during an XInput lease. */
         device.touches = 2; device.code |= PAD_TOUCHPAD;
         route_pad(&device, now + 10, NULL);
         assert(pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0));
@@ -995,6 +1163,7 @@ int main(void)
     }
     test_cursor_shapes();
     test_voice_routing();
+    test_touchpad_gestures();
     puts("runtime GPU input queue/routing/XInput/IME: PASS");
     return 0;
 }
