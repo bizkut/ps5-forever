@@ -431,23 +431,22 @@ static void test_voice_routing(void)
     assert(voice_setting_line_count == 1 && voice_setting_rc == 0);
     assert(strstr(logged_line, "voice setting path=/data/forever/prefix/drive_c/wineps5-voice.txt rc=0"));
     expect_no_input();
-    route_pad(&pad, now + 380000, NULL); /* Still held, short of the hold delay. */
+    route_pad(&pad, now + 380000, NULL);
     assert(!voice_starts && !pw_title_voice_overlay());
-    /* A physical release at 380 ms stays a tap although the debounced
-     * release lands after the 400 ms hold delay. */
+    /* A 380 ms tap whose debounced release lands after 400 ms. */
     pad.code = 0;
     route_pad(&pad, now + 380000, NULL);
     route_pad(&pad, now + 410000, NULL);
     assert(!voice_starts && osk_calls == osk_before);
     route_pad(&pad, now + 420000, NULL);
     assert(!voice_starts && !voice_finishes && voice_discards == discards + 1);
-    assert(osk_calls == osk_before + 1 && osk_open); /* A light tap opens the keyboard. */
+    assert(osk_calls == osk_before + 1 && osk_open);
     assert(voice_hold_line_count == 1);
     assert(!strcmp(voice_hold_line, "voice hold enabled=1 result=tap held_ms=380 max_move=0 setting_rc=0"));
     assert(!strcmp(logged_line, "title pad chord action=osk"));
-    expect_no_input(); /* Neither a click nor the thumb buttons reach WoW. */
+    expect_no_input();
     osk_open = 0;
-    /* Holding past the delay records; the touchpad stays a free pointer. */
+    /* Holding records; the touchpad still moves the cursor. */
     pad.code = chord;
     route_pad(&pad, now + 500000, NULL);
     route_pad(&pad, now + 900000, NULL);
@@ -501,10 +500,10 @@ static void test_voice_routing(void)
     while (pw_title_read_input(&event, sizeof(event), 0, 0, 0, 0)) {}
     osk_before = osk_calls;
     pad.code = 0; route_pad(&pad, now + 1000000, NULL);
-    assert(!voice_finishes && pw_title_voice_overlay()); /* Debouncing the release. */
+    assert(!voice_finishes && pw_title_voice_overlay());
     route_pad(&pad, now + 1040000, NULL);
     assert(voice_finishes == 1);
-    assert(osk_calls == osk_before); /* Ending a dictation never opens the keyboard. */
+    assert(osk_calls == osk_before);
     assert(!strcmp(voice_hold_line, "voice hold enabled=1 result=record held_ms=500 max_move=0 setting_rc=0"));
     assert(!pw_title_voice_overlay()); /* Release hides before final text admission. */
     voice_result = (struct pw_voice_result){.final = 1, .text = "help"};
@@ -576,8 +575,7 @@ static void test_voice_routing(void)
     pad.code = 0; route_pad(&pad, now + 2300000, NULL);
     route_pad(&pad, now + 2340000, NULL);
     assert(osk_calls == osk_before);
-    /* With voice on, a touchpad press is an immediate left click and drag:
-     * the touchpad no longer reads the setting or defers anything. */
+    /* With voice on, a touchpad press is still an immediate left click. */
     reads = voice_setting_reads; captures = voice_captures;
     pad.touches = 1; pad.touch_id = 7; pad.touch_x = pad.touch_y = 100;
     pad.code = PAD_TOUCHPAD; route_pad(&pad, now + 2400000, NULL);
@@ -618,9 +616,6 @@ static void test_voice_routing(void)
     assert(!voice_enabled(&setting_rc) && setting_rc == ENOENT);
 }
 
-/* Touchpad gestures in the game: a short, still two-finger tap is a right
- * click, two fingers swiping vertically scroll, one finger moves, and a
- * press is a left click with any number of fingers. */
 static void test_touchpad_gestures(void)
 {
     struct input_event pad = {.kind = INPUT_PAD, .connected = 1,
@@ -633,14 +628,12 @@ static void test_touchpad_gestures(void)
     unsigned reads = voice_setting_reads;
     touch_active = 0; touch_session.active = 0;
 
-    /* Two-finger tap: the second finger lands a moment after the first. */
+    /* Two-finger tap with a staggered landing and lift. */
     pad.touches = 1; pad.touch_id = 1; pad.touch_x = 500; pad.touch_y = 400;
     route_pad(&pad, now, NULL);
     pad.touches = 2; pad.touch_x = 503; pad.touch_y = 402;
     route_pad(&pad, now + 10000, NULL);
-    route_pad(&pad, now + 10000, NULL); /* The poll loop replays the cached sample. */
-    /* One finger lifts first: the click comes as the two-finger phase ends,
-     * and the remaining finger's wobble while settling does not move. */
+    route_pad(&pad, now + 10000, NULL);
     pad.touches = 1; pad.touch_id = 2; pad.touch_x = 700;
     route_pad(&pad, now + 110000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
@@ -650,27 +643,25 @@ static void test_touchpad_gestures(void)
     expect_no_input();
     pad.touches = 0;
     route_pad(&pad, now + 120000, NULL);
-    route_pad(&pad, now + 130000, NULL); /* Only once per touch. */
+    route_pad(&pad, now + 130000, NULL);
     expect_no_input();
 
-    /* Move with one finger, then tap a second finger beside it without
-     * lifting the first: a right click where the cursor rests, and the
-     * first finger moves the cursor again once the tap has settled. */
+    /* Second-finger tap beside a resting finger. */
     pad.touches = 1; pad.touch_id = 10; pad.touch_x = 500; pad.touch_y = 400;
     route_pad(&pad, now + 600000, NULL);
     pad.touch_x = 560; route_pad(&pad, now + 650000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 120, 0, 0);
     pad.touch_x = 600; route_pad(&pad, now + 1000000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 80, 0, 0);
-    pad.touches = 2; pad.touch_x = 601; /* Second finger lands; the first rests. */
+    pad.touches = 2; pad.touch_x = 601;
     route_pad(&pad, now + 1100000, NULL);
     expect_no_input();
-    pad.touches = 1; pad.touch_x = 602; /* Second finger lifts. */
+    pad.touches = 1; pad.touch_x = 602;
     route_pad(&pad, now + 1200000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 1, 0, 0, 0);
     expect_mouse(PS5_DESKTOP_MOUSE_BUTTON, PS5_DESKTOP_BUTTON_RIGHT, 0, 0, 0, 0);
     expect_no_input();
-    pad.touch_x = 610; route_pad(&pad, now + 1250000, NULL); /* Still settling. */
+    pad.touch_x = 610; route_pad(&pad, now + 1250000, NULL);
     expect_no_input();
     pad.touch_x = 620; route_pad(&pad, now + 1300000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_MOVE, 0, 0, 20, 0, 0);
@@ -700,8 +691,7 @@ static void test_touchpad_gestures(void)
     pad.touches = 0; route_pad(&pad, now + 3050000, NULL);
     expect_no_input();
 
-    /* Two-finger swipe: fingers moving up scroll down, one detent per
-     * TOUCH_SCROLL_UNITS, remainder kept; no cursor motion, no click. */
+    /* Two-finger swipe: fingers moving up scroll down. */
     pad.touches = 2; pad.touch_id = 6; pad.touch_x = 500; pad.touch_y = 600;
     route_pad(&pad, now + 4000000, NULL);
     pad.touch_y = 560; route_pad(&pad, now + 4010000, NULL);
@@ -710,7 +700,7 @@ static void test_touchpad_gestures(void)
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, -120);
     expect_no_input();
-    pad.touch_y = 520; route_pad(&pad, now + 4030000, NULL); /* -10 + 50: no detent yet. */
+    pad.touch_y = 520; route_pad(&pad, now + 4030000, NULL);
     expect_no_input();
     pad.touch_y = 540; route_pad(&pad, now + 4040000, NULL);
     expect_mouse(PS5_DESKTOP_MOUSE_WHEEL, 0, 0, 0, 0, 120);
@@ -720,7 +710,6 @@ static void test_touchpad_gestures(void)
     pad.touches = 0; route_pad(&pad, now + 4070000, NULL);
     expect_no_input();
 
-    /* One finger moves the cursor as before. */
     pad.touches = 1; pad.touch_id = 7; pad.touch_x = 500; pad.touch_y = 400;
     route_pad(&pad, now + 5000000, NULL);
     pad.touch_x = 505; pad.touch_y = 390; route_pad(&pad, now + 5010000, NULL);
@@ -744,7 +733,7 @@ static void test_touchpad_gestures(void)
     pad.connected = 0; route_pad(&pad, now + 7010000, NULL);
     pad.connected = 1; pad.touches = 0; route_pad(&pad, now + 7020000, NULL);
     expect_no_input();
-    assert(voice_setting_reads == reads); /* The touchpad never starts Voice-to-Text. */
+    assert(voice_setting_reads == reads);
     voice_test_setting = NULL;
 }
 

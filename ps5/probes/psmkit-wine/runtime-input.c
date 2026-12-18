@@ -446,16 +446,9 @@ static void relative_click(unsigned button)
     enqueue(&mouse);
 }
 
-/* A touch session runs from the first finger down to the last finger up;
- * a two-finger phase runs while two fingers are down. Without a press, two
- * fingers scroll (one wheel detent per TOUCH_SCROLL_UNITS of vertical travel;
- * fingers moving up scroll down, as the desktop pointer does). A two-finger
- * phase that ends within TOUCH_TAP_US without moving, scrolling or pressing
- * is a right click when the first finger lifts: both fingers tapped together,
- * or a second finger tapped beside a finger that moved the cursor and rests.
- * Single-finger motion resumes TOUCH_LIFT_GRACE_US after a tap, so fingers
- * lifting a moment apart do not nudge the cursor, and not at all in a session
- * that scrolled. Pressing the pad drags with any number of fingers. */
+/* Two fingers scroll; a short, still two-finger touch is a right click.
+ * After it, one finger stays still briefly so a staggered lift does not
+ * nudge the cursor, and for the rest of a session that scrolled. */
 #define TOUCH_TAP_US 250000
 #define TOUCH_TAP_MOVE 40
 #define TOUCH_SCROLL_UNITS 60
@@ -504,7 +497,7 @@ static void touchpad_gesture(const struct input_event *event, uint64_t now)
             touch_session.two_began = now;
             touch_session.two_pressed = touch_session.two_moved = touch_session.two_scrolled = 0;
             touch_session.scroll = 0;
-            same = 0; /* The tap slop starts where this phase starts. */
+            same = 0;
         }
         if (!same)
         {
@@ -594,8 +587,7 @@ static void on_pointer(const struct pointer_event *event, void *context)
 #define OSK_CHORD_RELEASE_US 40000
 
 /* L3+R3 is the on-screen keyboard and Voice-to-Text chord. It acts only
- * after a stable release, so neither thumb button reaches WoW while the chord
- * is held; osk_chord_active is the debounced held state. */
+ * after a stable release, so neither thumb button reaches WoW while it is held. */
 static int osk_chord_update(unsigned raw, int connected, uint64_t now)
 {
     int both = connected && (raw & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3);
@@ -864,13 +856,10 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
 {
     struct input_event pointer = *event, state = *event;
     unsigned buttons;
-    /* A tap of the chord opens the keyboard; with Voice-to-Text on, holding
-     * it for VOICE_HOLD_US records instead. The touchpad stays a pointer. */
     uint64_t released_at = osk_chord_drop_at;
     int chord_released = osk_chord_update(event->code, event->connected, now);
     int chord_down = osk_chord_active && !chord_released;
-    /* The hold is timed to the physical release, not the debounced one, so
-     * a tap just under VOICE_HOLD_US never becomes a recording. */
+    /* Time the hold to the physical release, not the debounced one. */
     uint64_t hold_now = chord_released ? released_at :
                         osk_chord_dropping ? osk_chord_drop_at : now;
     int new_hold = chord_down && voice_hold.phase == VOICE_IDLE;
@@ -930,7 +919,6 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         atomic_store_explicit(&voice_overlay_recording, 0, memory_order_relaxed);
         pw_voice_finish();
     }
-    /* A release after recording only finishes the dictation. */
     if (chord_released && voice.ended != VOICE_RECORDING)
     {
         io_log("title pad chord action=osk");
@@ -960,10 +948,10 @@ static void route_pad(const struct input_event *event, uint64_t now, void *conte
         pointer.lx = pointer.ly = pointer.rx = pointer.ry = 128;
     }
     touchpad_gesture(event, now);
-    /* GPU touchpad motion, scrolling and taps are handled above, not by the
-     * product's absolute trackpad path. Zero touches makes every pad press a
-     * left click; retaining PAD_TOUCHPAD also keeps that movie-skip escape
-     * hatch active while XInput owns all the other pad buttons/sticks. */
+    /* GPU touchpad motion is handled above, not the product's absolute
+     * trackpad/two-finger path. Zero touches makes every pad press a left
+     * click; retaining PAD_TOUCHPAD also keeps that movie-skip escape hatch
+     * active while XInput owns all the other pad buttons/sticks. */
     pointer.touches = 0;
     usb_mouse = 1; /* Button transitions must not warp a relative mouse. */
     pointer_input(&pointer, on_pointer, context);

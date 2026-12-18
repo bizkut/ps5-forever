@@ -45,9 +45,8 @@ jobs=${JOBS:-8}
 wine_ps5_extra_cflags=${WINE_PS5_EXTRA_CFLAGS:-}
 unset CPPFLAGS LDFLAGS CFLAGS CXXFLAGS
 bison_bin=${BISON_BIN:-/opt/homebrew/opt/bison/bin}
-# The release container's BISON_BIN is /usr/bin, already on PATH. Prepending
-# it again would put /usr/bin/git ahead of the release build's git wrapper,
-# and ntdll.so would stamp "wine-<version>" instead of the pinned describe.
+# Don't move a directory already on PATH (the container's /usr/bin) ahead of
+# the release build's git wrapper, which stamps ntdll.so's version.
 case :$PATH: in
 *:"$bison_bin":*) export PATH=$mingw/bin:$PATH ;;
 *) export PATH=$mingw/bin:$bison_bin:$PATH ;;
