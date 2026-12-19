@@ -2000,7 +2000,7 @@ void title_desktop_menu_status(const char *, int);
 
 int forever_title_menu_load(struct forever_menu_values *values)
 {
-    return forever_menu_read_settings(
+    int error = forever_menu_read_settings(
         FOREVER_DRIVE_C "/wineps5-fg.txt",
         FOREVER_DRIVE_C "/wineps5-hdr-output.txt",
         FOREVER_DRIVE_C "/wineps5-hud.txt",
@@ -2008,6 +2008,9 @@ int forever_title_menu_load(struct forever_menu_values *values)
         FOREVER_DRIVE_C "/wineps5-voice.txt",
         &values->frame_generation, &values->hdr, &values->hud,
         &values->invert_scroll, &values->voice);
+    int language = forever_menu_read_voice_language(
+        FOREVER_DRIVE_C "/wineps5-voice.txt", &values->voice_english);
+    return error ? error : language;
 }
 
 void title_desktop_voice_status(const char *, int, int);
@@ -2125,6 +2128,13 @@ static void *forever_voice_download_worker(void *unused)
             result = forever_download_run(http.tmpl, &download, &step, &total, &length);
     }
     forever_https_close(&http);
+    if (!result)
+    {
+        /* The verified model replaces earlier pins; never keep both. */
+        static const char *const old_models[] = FOREVER_VOICE_OLD_MODEL_PATHS;
+        for (size_t i = 0; i < sizeof(old_models) / sizeof(old_models[0]); i++)
+            if (!unlink(old_models[i])) io_log("forever: removed superseded voice model %s", old_models[i]);
+    }
     pthread_mutex_lock(&forever_voice_download.lock);
     if (!forever_voice_download.canceled)
     {
@@ -2923,6 +2933,13 @@ int forever_title_menu_action(enum forever_menu_command command, int enabled)
     case FOREVER_MENU_COMMAND_SET_VOICE:
         if (enabled) return forever_title_voice_enable();
         return forever_menu_rewrite_switch(FOREVER_DRIVE_C "/wineps5-voice.txt", "voice", 0);
+    case FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE:
+        /* The game parent reads this file at each hold: no restart needed. */
+        result = forever_menu_rewrite_value(
+            FOREVER_DRIVE_C "/wineps5-voice.txt", "voice_language", enabled ? "en" : "auto");
+        permission_message = forever_setting_permission_message(result);
+        if (permission_message) forever_say(permission_message);
+        return result;
     case FOREVER_MENU_COMMAND_SET_FRAME_GENERATION:
         result = forever_menu_rewrite_switch(
             FOREVER_DRIVE_C "/wineps5-fg.txt", "fg", enabled);

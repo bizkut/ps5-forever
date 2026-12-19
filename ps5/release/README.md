@@ -160,6 +160,11 @@ cancels, and **Square** opens the on-screen keyboard to edit. **L1/R1** cycle
 the chat channel through **/s /p /i /g /raid /r**. The DualSense **Mute** button
 mutes the microphone: a muted mic types nothing.
 
+To help it spell names it cannot know, such as your guild or friends, list them
+in `C:\Forever\voice-words.txt` (`/data/forever/prefix/drive_c/Forever/voice-words.txt`
+over FTP), one per line or separated by commas; lines starting with `#` are
+ignored. The list and the Voice language apply from the next hold.
+
 In Battle.net, the mouse cursor hides after three seconds without pointer
 movement. Move the pointer or click to show it again. A new visible cursor
 shape also restarts the timer; the game's or app's own hidden cursor stays hidden.
@@ -172,7 +177,10 @@ close, or click with a mouse. The menu can:
 
 - turn frame generation, HDR and the performance overlay on or off;
 - turn **Invert mouse scroll** on or off (USB mouse wheel only; on by default);
-- turn **Voice-to-Text** On/Off (first use downloads a **190 MB speech model**);
+- turn **Voice-to-Text** On/Off (first use downloads a **574 MB speech model**,
+  Whisper large-v3-turbo) and set its **Voice language**: **Auto** detects the
+  language of each hold; **English** types English only and is the most
+  accurate choice for English speech;
 - browse, install, update and remove add-ons for the selected WoW version;
 - install a curated starter pack;
 - remove Battle.net while keeping installed games and their settings;

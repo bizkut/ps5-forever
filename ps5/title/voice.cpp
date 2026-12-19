@@ -2,6 +2,7 @@
  * diagnostics never include audio, token IDs, model output or exception text. */
 #include "voice.h"
 #include "voice-model.h"
+#include "voice-transcribe.h"
 #include "whisper.h"
 #include "ggml-backend.h"
 #include "ggml-vulkan.h"
@@ -144,40 +145,38 @@ whisper_context *load_model(unsigned id)
     return ctx;
 }
 
-bool transcribe(whisper_context *ctx, const std::vector<float> &pcm, bool final, pw_voice_result &result)
+size_t read_text(const char *path, char *text, size_t size)
 {
-    auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.n_threads = 2;
-    params.language = "auto";
-    params.detect_language = false;
-    params.translate = false;
-    params.audio_ctx = voice_audio_ctx(pcm.size());
-    params.max_tokens = voice_max_tokens(pcm.size());
-    params.no_context = true;
-    params.single_segment = true;
-    params.no_timestamps = true;
-    params.print_special = params.print_progress = params.print_realtime = params.print_timestamps = false;
-    params.temperature = params.temperature_inc = 0;
-    params.greedy.best_of = 1;
-    if (pcm.size() > INT32_MAX || whisper_full(ctx, params, pcm.data(), static_cast<int>(pcm.size()))) return false;
-    size_t used = 0;
-    for (int i = 0; i < whisper_full_n_segments(ctx); i++)
+    std::FILE *file = std::fopen(path, "r");
+    size_t length = 0;
+    if (file)
     {
-        const char *text = whisper_full_get_segment_text(ctx, i);
-        while (*text && used + 1 < sizeof(result.text))
-        {
-            result.text[used++] = *text == '\n' || *text == '\r' ? ' ' : *text;
-            text++;
-        }
+        length = std::fread(text, 1, size - 1, file);
+        std::fclose(file);
     }
-    result.text[used] = 0;
-    if (final) voice_trim_repetition(result.text);
-    /* Bound the text by the inline IME's capacity and finish on a complete
-     * UTF-8 codepoint. This same normalized text is retained for corrections. */
-    uint16_t text[VOICE_TEXT_UNITS];
-    unsigned units = voice_utf16(result.text, text, VOICE_TEXT_UNITS - 8);
-    voice_utf8(text, units, result.text, sizeof(result.text));
-    return true;
+    text[length] = 0;
+    return length;
+}
+/* Read once per hold, so a menu change applies to the next hold. */
+struct session_settings
+{
+    voice_language language;
+    char prompt[VOICE_PROMPT_BYTES];
+};
+void load_settings(session_settings &settings)
+{
+    char text[2048];
+    read_text(FOREVER_VOICE_SETTING_PATH, text, sizeof(text));
+    settings.language = voice_setting_language(text);
+    const bool words = read_text(FOREVER_VOICE_WORDS_PATH, text, sizeof(text)) != 0;
+    voice_prompt(settings.language, words ? text : nullptr, settings.prompt, sizeof(settings.prompt));
+}
+void note_speech(unsigned id, const voice_span &span, int language)
+{
+    char line[160];
+    std::snprintf(line, sizeof(line), "voice event=speech session=%u samples=%zu speech=%d gain_x10=%u language=%d\n",
+        id, span.end - span.begin, span.speech, static_cast<unsigned>(span.gain * 10), language);
+    sceKernelDebugOutText(0, line);
 }
 void *decode(void *)
 {
@@ -185,9 +184,13 @@ void *decode(void *)
     whisper_log_set(quiet_log, nullptr);
     ggml_log_set(quiet_log, nullptr);
     whisper_context *ctx = nullptr;
-    std::vector<float> snapshot;
-    unsigned loaded_attempt = 0;
+    std::vector<float> snapshot, frames;
+    session_settings settings{};
+    unsigned loaded_attempt = 0, configured = 0;
+    int session_language = -1;
     uint64_t next = 0;
+    try { frames.resize(4096); }
+    catch (...) {}
     pthread_mutex_lock(&lock);
     while (!stopping)
     {
@@ -203,6 +206,16 @@ void *decode(void *)
             continue;
         }
         const unsigned id = generation;
+        if (configured != id)
+        {
+            configured = id;
+            session_language = -1;
+            pthread_mutex_unlock(&lock);
+            load_settings(settings);
+            pthread_mutex_lock(&lock);
+            if (stopping || generation != id || !active) continue;
+            final = finishing && capture_closed;
+        }
         /* Loading and inference run unlocked: the independent recorder keeps
          * the pre-roll and every block arriving during a cold model load. */
         if (!ctx && loaded_attempt != id && !capture_error)
@@ -229,16 +242,41 @@ void *decode(void *)
         }
         pthread_mutex_unlock(&lock);
         uint64_t start = now_us();
+        /* A partial with nothing new to show keeps the text already typed. */
+        bool publish = true;
         if (!result.failed && !result.muted)
         {
-            try { result.failed = !transcribe(ctx, snapshot, final, result); }
-            catch (...) { result.failed = true; }
+            voice_span span{0, snapshot.size(), 1.0f, 1};
+            if (!frames.empty()) span = voice_condition(snapshot.data(), snapshot.size(), frames.data(), frames.size());
+            int detected = -1;
+            if (span.speech)
+            {
+                const voice_decode request{snapshot.data() + span.begin, span.end - span.begin, final,
+                    settings.language, session_language, settings.prompt};
+                try { result.failed = voice_transcribe(ctx, &request, result.text, sizeof(result.text), &detected) != 0; }
+                catch (...) { result.failed = true; }
+                /* Two seconds of speech identify a language well enough to
+                 * keep previews in one script; the final pass decides again. */
+                if (!result.failed && !final && request.count >= 32000) session_language = detected;
+            }
+            if (final) note_speech(id, span, detected);
+            if (!result.failed && !result.text[0])
+            {
+                result.muted = 1;
+                publish = final;
+            }
+            /* Bound the text by the inline IME's capacity and finish on a
+             * complete UTF-8 codepoint; corrections retain this same text. */
+            uint16_t bounded[VOICE_TEXT_UNITS];
+            unsigned units = voice_utf16(result.text, bounded, VOICE_TEXT_UNITS - 8);
+            voice_utf8(bounded, units, result.text, sizeof(result.text));
         }
         uint16_t units[VOICE_TEXT_UNITS];
         unsigned length = voice_utf16(result.text, units, VOICE_TEXT_UNITS);
-        note(final ? "final" : "partial", id, samples, result.failed ? -1 : result.muted ? 1 : 0, length, now_us() - start);
+        const uint64_t elapsed = now_us() - start;
+        note(final ? "final" : "partial", id, samples, result.failed ? -1 : result.muted ? 1 : 0, length, elapsed);
         pthread_mutex_lock(&lock);
-        if (generation == id && active)
+        if (publish && generation == id && active)
         {
             output = result;
             output_ready = true;
@@ -252,7 +290,8 @@ void *decode(void *)
                 pthread_cond_broadcast(&changed);
             }
         }
-        next = start + 700000;
+        /* Previews take at most half of the GPU time the game shares. */
+        next = start + (2 * elapsed > 700000 ? 2 * elapsed : 700000);
     }
     audio.clear();
     pthread_mutex_unlock(&lock);

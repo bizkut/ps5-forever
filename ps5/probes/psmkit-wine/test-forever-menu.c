@@ -293,12 +293,19 @@ static void test_voice_download(void)
 {
     const char *step;
     struct forever_download download = download_case("abc");
-    assert(FOREVER_VOICE_MODEL_BYTES == 190085487);
+    assert(FOREVER_VOICE_MODEL_BYTES == 574041195);
     assert(!strcmp(FOREVER_VOICE_MODEL_SHA256,
-        "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"));
+        "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"));
     assert(!strcmp(FOREVER_VOICE_MODEL_URL,
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-        "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"));
+        "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"));
+    assert(!strcmp(FOREVER_VOICE_MODEL_PATH, "/data/forever/voice/ggml-large-v3-turbo-q5_0.bin"));
+    {
+        static const char *const old_models[] = FOREVER_VOICE_OLD_MODEL_PATHS;
+        assert(sizeof(old_models) / sizeof(old_models[0]) == 1 &&
+               !strcmp(old_models[0], "/data/forever/voice/ggml-small-q5_1.bin") &&
+               strcmp(old_models[0], FOREVER_VOICE_MODEL_PATH));
+    }
     assert(!download_run(&download, &step));
     assert(!strcmp(download_http.url, FOREVER_VOICE_MODEL_URL));
     assert(download_http.deleted == 1 && download_http.percent == 100 &&
@@ -640,7 +647,7 @@ static void test_download_redirects(void)
 static void test_mouse_scroll_menu(void)
 {
     static struct forever_menu_state menu;
-    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 0, 0};
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 0, 0, 0};
     struct forever_menu_result result;
     char text[FOREVER_MENU_TEXT_BYTES];
     forever_menu_init(&menu);
@@ -677,7 +684,7 @@ static void test_mouse_scroll_menu(void)
 static void test_voice_menu(void)
 {
     static struct forever_menu_state menu;
-    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 0, 0};
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 0, 0, 0};
     struct forever_menu_result result;
     char text[FOREVER_MENU_TEXT_BYTES];
     forever_menu_init(&menu);
@@ -712,10 +719,49 @@ static void test_voice_menu(void)
     forever_menu_render(&menu, text, sizeof(text));
     assert(strstr(text, "SHA-256 mismatch") && strstr(text, "Voice-to-Text is off."));
     forever_menu_move(&menu, 1);
+    assert(menu.selected == FOREVER_MENU_VOICE_LANGUAGE);
+    forever_menu_move(&menu, 1);
     assert(menu.selected == FOREVER_MENU_ADDONS); /* Coming later is not pad-selectable */
     forever_menu_close(&menu);
     forever_menu_open(&menu, &values);
     assert(!menu.voice_downloading && !menu.status[0]);
+}
+
+static void test_voice_language_menu(void)
+{
+    static struct forever_menu_state menu;
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 0, 1, 0};
+    struct forever_menu_result result;
+    char text[FOREVER_MENU_TEXT_BYTES];
+    forever_menu_init(&menu);
+    forever_menu_open(&menu, &values);
+    forever_menu_render(&menu, text, sizeof(text));
+    const char *voice = strstr(text, "Voice-to-Text\tOn"), *language = strstr(text, "Voice language\tAuto");
+    const char *proximity = strstr(text, "Proximity Voice Chat");
+    assert(voice && language && proximity && voice < language && language < proximity);
+    assert(FOREVER_MENU_LINE_VOICE_LANGUAGE == FOREVER_MENU_LINE_VOICE + 1);
+    assert(FOREVER_MENU_LINE_PROXIMITY_VOICE == FOREVER_MENU_LINE_VOICE_LANGUAGE + 1);
+    /* Rendered rows: title 0, rule 1, then one row per line constant. */
+    unsigned line = 0;
+    for (const char *at = text; at < language; at++) line += *at == '\n';
+    assert(line == FOREVER_MENU_LINE_VOICE_LANGUAGE);
+    line = 0;
+    for (const char *at = text; at < strstr(text, "Exit Battle.net"); at++) line += *at == '\n';
+    assert(line == FOREVER_MENU_LINE_EXIT);
+    result = forever_menu_click_line(&menu, FOREVER_MENU_LINE_VOICE_LANGUAGE);
+    assert(result.command == FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE && result.enabled);
+    assert(!menu.values.voice_english); /* commit only after a successful save */
+    forever_menu_commit(&menu, result.command, result.enabled);
+    forever_menu_render(&menu, text, sizeof(text));
+    assert(menu.values.voice_english && strstr(text, "Voice language\tEnglish"));
+    result = forever_menu_select(&menu);
+    assert(result.command == FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE && !result.enabled);
+    menu.voice_downloading = 1; /* like every setting, waits for the model download */
+    assert(forever_menu_select(&menu).command == FOREVER_MENU_COMMAND_NONE);
+    menu.voice_downloading = 0;
+    forever_menu_move(&menu, -1);
+    assert(menu.selected == FOREVER_MENU_VOICE);
+    assert(forever_menu_click_line(&menu, FOREVER_MENU_LINE_ADDONS).command == FOREVER_MENU_COMMAND_ADDONS_OPEN);
 }
 
 static void test_key_rewrite(void)
@@ -786,6 +832,27 @@ static void test_key_rewrite(void)
     assert(text_is("switches/drive_c/independent-voice.txt", "voice=off device=default\n"));
     assert(!forever_menu_rewrite_switch(voice, "voice", 1));
     assert(text_is("switches/drive_c/independent-voice.txt", "voice=on device=default\n"));
+    {
+        int english = -1;
+        assert(!forever_menu_read_voice_language(voice, &english) && !english); /* absent: Auto */
+        assert(!forever_menu_rewrite_value(voice, "voice_language", "en"));
+        assert(text_is("switches/drive_c/independent-voice.txt",
+                       "voice=on device=default\nvoice_language=en\n"));
+        assert(!forever_menu_read_voice_language(voice, &english) && english);
+        assert(!forever_menu_read_switch(voice, "voice", 0, &voice_enabled) && voice_enabled);
+        assert(!forever_menu_rewrite_switch(voice, "voice", 0)); /* keys never alias */
+        assert(text_is("switches/drive_c/independent-voice.txt",
+                       "voice=off device=default\nvoice_language=en\n"));
+        assert(!forever_menu_rewrite_value(voice, "voice_language", "auto"));
+        assert(text_is("switches/drive_c/independent-voice.txt",
+                       "voice=off device=default\nvoice_language=auto\n"));
+        assert(!forever_menu_read_voice_language(voice, &english) && !english);
+        put("switches/drive_c/independent-voice.txt", "voice=on voice_language=fr\n");
+        assert(forever_menu_read_voice_language(voice, &english) == -EINVAL && !english);
+        make_path(path, sizeof(path), "switches/missing-voice.txt");
+        assert(!forever_menu_read_voice_language(path, &english) && !english);
+        put("switches/drive_c/independent-voice.txt", "voice=on device=default\n");
+    }
     make_path(voice, sizeof(voice), "switches/new-voice.txt");
     assert(!forever_menu_rewrite_switch(voice, "voice", 1));
     assert(text_is("switches/new-voice.txt", "voice=on\n"));
@@ -872,7 +939,7 @@ static void test_deletion_scope(void)
 
 static void open_find(struct forever_menu_state *menu, struct forever_addon_snapshot *snapshot)
 {
-    struct forever_menu_values values = {FOREVER_FG_AUTO, 1, 0, 0, 0};
+    struct forever_menu_values values = {FOREVER_FG_AUTO, 1, 0, 0, 0, 0};
     forever_menu_init(menu);
     forever_menu_open(menu, &values);
     menu->page = FOREVER_MENU_ADDON_PAGE;
@@ -1021,7 +1088,7 @@ static void test_find_search_and_github(void)
 static void test_exit_menu(void)
 {
     static struct forever_menu_state menu;
-    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0};
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0, 0};
     char text[FOREVER_MENU_TEXT_BYTES];
     const char *close_row, *exit_row;
 
@@ -1082,7 +1149,7 @@ static void test_exit_menu(void)
 static void test_state_machine(void)
 {
     static struct forever_menu_state menu;
-    struct forever_menu_values values = {FOREVER_FG_AUTO, 1, 0, 0, 0};
+    struct forever_menu_values values = {FOREVER_FG_AUTO, 1, 0, 0, 0, 0};
     static struct forever_addon_snapshot snapshot = {.tab = FOREVER_ADDON_FIND};
     struct forever_menu_result result;
     char text[FOREVER_MENU_TEXT_BYTES];
@@ -1101,6 +1168,8 @@ static void test_state_machine(void)
     assert(menu.selected == FOREVER_MENU_INVERT_SCROLL);
     forever_menu_move(&menu, 1);
     assert(menu.selected == FOREVER_MENU_VOICE);
+    forever_menu_move(&menu, 1);
+    assert(menu.selected == FOREVER_MENU_VOICE_LANGUAGE);
     forever_menu_move(&menu, 1);
     assert(menu.selected == FOREVER_MENU_ADDONS);
     result = forever_menu_select(&menu);
@@ -1314,6 +1383,7 @@ static void test_wago_menu(void)
 
 int main(void)
 {
+    test_voice_language_menu();
     char command[320];
     snprintf(root, sizeof(root), "/tmp/forever-menu-test-%ld", (long)getpid());
     test_key_rewrite();
