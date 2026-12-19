@@ -300,12 +300,10 @@ static void test_voice_download(void)
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
         "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"));
     assert(!strcmp(FOREVER_VOICE_MODEL_PATH, "/data/forever/voice/ggml-large-v3-turbo-q5_0.bin"));
-    {
-        static const char *const old_models[] = FOREVER_VOICE_OLD_MODEL_PATHS;
-        assert(sizeof(old_models) / sizeof(old_models[0]) == 1 &&
-               !strcmp(old_models[0], "/data/forever/voice/ggml-small-q5_1.bin") &&
-               strcmp(old_models[0], FOREVER_VOICE_MODEL_PATH));
-    }
+    assert(!strcmp(FOREVER_VOICE_PREVIOUS_MODEL_PATH, "/data/forever/voice/ggml-small-q5_1.bin") &&
+           FOREVER_VOICE_PREVIOUS_MODEL_BYTES == 190085487 &&
+           strcmp(FOREVER_VOICE_PREVIOUS_MODEL_PATH, FOREVER_VOICE_MODEL_PATH));
+    assert(strlen(FOREVER_MENU_VOICE_UPDATE_TEXT) < FOREVER_MENU_STATUS_BYTES);
     assert(!download_run(&download, &step));
     assert(!strcmp(download_http.url, FOREVER_VOICE_MODEL_URL));
     assert(download_http.deleted == 1 && download_http.percent == 100 &&

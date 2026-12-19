@@ -116,14 +116,20 @@ void *record(void *)
     return nullptr;
 }
 
-whisper_context *load_model(unsigned id)
+bool model_file(const char *path, uint64_t bytes)
 {
     struct stat st{};
-    if (stat(FOREVER_VOICE_MODEL_PATH, &st) || static_cast<uint64_t>(st.st_size) != FOREVER_VOICE_MODEL_BYTES)
+    return !stat(path, &st) && static_cast<uint64_t>(st.st_size) == bytes;
+}
+whisper_context *load_model(unsigned id)
+{
+    const bool previous = !model_file(FOREVER_VOICE_MODEL_PATH, FOREVER_VOICE_MODEL_BYTES);
+    if (previous && !model_file(FOREVER_VOICE_PREVIOUS_MODEL_PATH, FOREVER_VOICE_PREVIOUS_MODEL_BYTES))
     {
         if (!reported_load_error) { note("model_missing", id, 0, -1, 0, 0); reported_load_error = true; }
         return nullptr;
     }
+    const char *path = previous ? FOREVER_VOICE_PREVIOUS_MODEL_PATH : FOREVER_VOICE_MODEL_PATH;
     const uint64_t start = now_us();
     whisper_context *ctx = nullptr;
     try
@@ -135,12 +141,12 @@ whisper_context *load_model(unsigned id)
             auto params = whisper_context_default_params();
             params.use_gpu = true;
             params.gpu_device = 0;
-            ctx = whisper_init_from_file_with_params(FOREVER_VOICE_MODEL_PATH, params);
+            ctx = whisper_init_from_file_with_params(path, params);
             if (ctx && !selected_vulkan.load(std::memory_order_relaxed)) { whisper_free(ctx); ctx = nullptr; }
         }
     }
     catch (...) { ctx = nullptr; }
-    if (ctx) note("model_loaded", id, 0, 0, 0, now_us() - start);
+    if (ctx) note("model_loaded", id, 0, previous, 0, now_us() - start); /* status 1: previous model */
     else if (!reported_load_error) { note("model_failed", id, 0, -1, 0, now_us() - start); reported_load_error = true; }
     return ctx;
 }

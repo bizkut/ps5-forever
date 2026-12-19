@@ -211,6 +211,12 @@ struct forever_menu_state
     char status[FOREVER_MENU_STATUS_BYTES];
 };
 
+/* forever_title_menu_load: negative errno, 0, or this when Voice-to-Text is
+ * on but the pinned speech model has not been downloaded yet. */
+#define FOREVER_MENU_LOAD_VOICE_UPDATE 1
+#define FOREVER_MENU_VOICE_UPDATE_TEXT \
+    "A more accurate speech model is available: turn Voice-to-Text Off, then On, to download it (574 MB)."
+
 void forever_menu_init(struct forever_menu_state *menu);
 void forever_menu_open(struct forever_menu_state *menu, const struct forever_menu_values *values);
 int forever_menu_is_open(const struct forever_menu_state *menu);

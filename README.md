@@ -180,7 +180,8 @@ close, or click with a mouse. The menu can:
 - turn **Voice-to-Text** On/Off (first use downloads a **574 MB speech model**,
   Whisper large-v3-turbo) and set its **Voice language**: **Auto** detects the
   language of each hold; **English** types English only and is the most
-  accurate choice for English speech;
+  accurate choice for English speech. After an update from an earlier release,
+  Voice-to-Text keeps the previous model until you turn it Off, then On;
 - browse, install, update and remove add-ons for the selected WoW version;
 - install a curated starter pack;
 - remove Battle.net while keeping installed games and their settings;

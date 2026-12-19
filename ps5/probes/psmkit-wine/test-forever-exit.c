@@ -50,6 +50,15 @@ static int forever_menu_rewrite_switch(const char *path, const char *key, int en
     setting_writes++;
     return 0;
 }
+static int language_writes;
+static const char *language_value;
+static int forever_menu_rewrite_value(const char *path, const char *key, const char *value)
+{
+    assert(!strcmp(path, FOREVER_DRIVE_C "/wineps5-voice.txt") && !strcmp(key, "voice_language"));
+    language_writes++;
+    language_value = value;
+    return 0;
+}
 static const char *forever_setting_permission_message(int result)
 {
     assert(!result);
@@ -208,6 +217,13 @@ int main(void)
     create_error = 0;
     assert(forever_title_voice_enable() == 1 && forever_voice_download.busy);
     assert(forever_title_menu_action(FOREVER_MENU_COMMAND_EXIT, 0) == -EBUSY);
+    /* The language is a plain setting: no worker, no lifetime, one token. */
+    fixture();
+    assert(!forever_title_menu_action(FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE, 1));
+    assert(language_writes == 1 && !strcmp(language_value, "en"));
+    assert(!forever_title_menu_action(FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE, 0));
+    assert(language_writes == 2 && !strcmp(language_value, "auto"));
+    assert(!creates && !setting_writes && forever_menu_operation == FOREVER_MENU_IDLE);
     test_racing_admission();
     puts("forever exit: graceful/forced child shutdown, lifetime/voice exclusion and admission races PASS");
     return 0;

@@ -1046,7 +1046,9 @@ static void open_menu(void)
     error = forever_title_menu_load(&values);
     pointer_set_invert_scroll(values.invert_scroll);
     forever_menu_open(&menu, &values);
-    if (error)
+    if (error == FOREVER_MENU_LOAD_VOICE_UPDATE)
+        forever_menu_status(&menu, FOREVER_MENU_VOICE_UPDATE_TEXT);
+    else if (error)
     {
         char status[FOREVER_MENU_STATUS_BYTES];
         snprintf(status, sizeof(status), "Could not read the settings (error %d).", -error);

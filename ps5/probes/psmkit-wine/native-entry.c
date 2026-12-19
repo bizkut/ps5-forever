@@ -2010,7 +2010,13 @@ int forever_title_menu_load(struct forever_menu_values *values)
         &values->invert_scroll, &values->voice);
     int language = forever_menu_read_voice_language(
         FOREVER_DRIVE_C "/wineps5-voice.txt", &values->voice_english);
-    return error ? error : language;
+    struct stat model;
+    if (error || language) return error ? error : language;
+    /* On, but still served by the previous pin: offer the new model. */
+    if (values->voice && (stat(FOREVER_VOICE_MODEL_PATH, &model) ||
+                          (uint64_t)model.st_size != FOREVER_VOICE_MODEL_BYTES))
+        return FOREVER_MENU_LOAD_VOICE_UPDATE;
+    return 0;
 }
 
 void title_desktop_voice_status(const char *, int, int);
@@ -2130,10 +2136,9 @@ static void *forever_voice_download_worker(void *unused)
     forever_https_close(&http);
     if (!result)
     {
-        /* The verified model replaces earlier pins; never keep both. */
-        static const char *const old_models[] = FOREVER_VOICE_OLD_MODEL_PATHS;
-        for (size_t i = 0; i < sizeof(old_models) / sizeof(old_models[0]); i++)
-            if (!unlink(old_models[i])) io_log("forever: removed superseded voice model %s", old_models[i]);
+        /* The verified model replaces the previous pin; never keep both. */
+        if (!unlink(FOREVER_VOICE_PREVIOUS_MODEL_PATH))
+            io_log("forever: removed previous voice model %s", FOREVER_VOICE_PREVIOUS_MODEL_PATH);
     }
     pthread_mutex_lock(&forever_voice_download.lock);
     if (!forever_voice_download.canceled)
