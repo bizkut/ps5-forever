@@ -1035,7 +1035,7 @@ static void close_menu(void)
 
 static void open_menu(void)
 {
-    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0};
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0, 0};
     int error;
     compositor_hint_stop();
     menu_hint_started = 1;
@@ -1046,7 +1046,9 @@ static void open_menu(void)
     error = forever_title_menu_load(&values);
     pointer_set_invert_scroll(values.invert_scroll);
     forever_menu_open(&menu, &values);
-    if (error)
+    if (error == FOREVER_MENU_LOAD_VOICE_UPDATE)
+        forever_menu_status(&menu, FOREVER_MENU_VOICE_UPDATE_TEXT);
+    else if (error)
     {
         char status[FOREVER_MENU_STATUS_BYTES];
         snprintf(status, sizeof(status), "Could not read the settings (error %d).", -error);
@@ -1359,7 +1361,7 @@ static int desktop_open(void)
     fprintf(stderr, "input user=%d status=%#x %s\n", user, result, input_describe());
     pointer_init(DISPLAY_WIDTH, DISPLAY_HEIGHT);
 #ifdef PS5_TITLE_EMBEDDED
-    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0};
+    struct forever_menu_values values = {FOREVER_FG_ON, 1, 0, 1, 0, 0};
     forever_title_menu_load(&values);
     pointer_set_invert_scroll(values.invert_scroll);
     forever_menu_init(&menu);

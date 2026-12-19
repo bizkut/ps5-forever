@@ -46,6 +46,7 @@ TITLE_DESKTOP := ../../title/main.c ../../title/hub.c ../../title/compositor.c \
 TITLE_VOICE := ../../title/voice.cpp ../../title/voice.h ../../title/voice-state.c \
 	../../title/voice-state.h ../../title/stubs/libSceAudioIn_stub.c
 TITLE_VOICE += ../../title/voice-model.h forever-download.h
+TITLE_VOICE += ../../title/voice-transcribe.cpp ../../title/voice-transcribe.h
 TITLE_VOICE += ../../title/voice-overlay-raster.c ../../title/voice-overlay-raster.h \
 	../../title/voice-overlay-vulkan.c ../../title/voice-overlay-vulkan.h ../../title/bitmap-font.h
 

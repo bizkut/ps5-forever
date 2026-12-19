@@ -11,6 +11,7 @@ static const enum forever_menu_item selectable[] = {
     FOREVER_MENU_HUD,
     FOREVER_MENU_INVERT_SCROLL,
     FOREVER_MENU_VOICE,
+    FOREVER_MENU_VOICE_LANGUAGE,
     FOREVER_MENU_ADDONS,
     FOREVER_MENU_REINSTALL,
     FOREVER_MENU_UNINSTALL,
@@ -313,6 +314,9 @@ struct forever_menu_result forever_menu_select(struct forever_menu_state *menu)
         if (menu->voice_downloading) return none();
         return (struct forever_menu_result){
             .command = FOREVER_MENU_COMMAND_SET_VOICE, .enabled = !menu->values.voice};
+    case FOREVER_MENU_VOICE_LANGUAGE:
+        return (struct forever_menu_result){
+            .command = FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE, .enabled = !menu->values.voice_english};
     case FOREVER_MENU_ADDONS:
         menu->page = FOREVER_MENU_ADDON_PAGE;
         menu->addon_channel = 0;
@@ -752,6 +756,7 @@ struct forever_menu_result forever_menu_click_line(struct forever_menu_state *me
         case FOREVER_MENU_LINE_HUD: menu->selected = FOREVER_MENU_HUD; break;
         case FOREVER_MENU_LINE_INVERT_SCROLL: menu->selected = FOREVER_MENU_INVERT_SCROLL; break;
         case FOREVER_MENU_LINE_VOICE: menu->selected = FOREVER_MENU_VOICE; break;
+        case FOREVER_MENU_LINE_VOICE_LANGUAGE: menu->selected = FOREVER_MENU_VOICE_LANGUAGE; break;
         case FOREVER_MENU_LINE_PROXIMITY_VOICE:
             copy_status(menu, "Proximity Voice Chat is coming later.");
             return none();
@@ -810,6 +815,7 @@ void forever_menu_commit(struct forever_menu_state *menu, enum forever_menu_comm
     case FOREVER_MENU_COMMAND_SET_HUD: menu->values.hud = !!enabled; break;
     case FOREVER_MENU_COMMAND_SET_INVERT_SCROLL: menu->values.invert_scroll = !!enabled; break;
     case FOREVER_MENU_COMMAND_SET_VOICE: menu->values.voice = !!enabled; break;
+    case FOREVER_MENU_COMMAND_SET_VOICE_LANGUAGE: menu->values.voice_english = !!enabled; break;
     default: return;
     }
     menu->status[0] = 0;
@@ -953,6 +959,7 @@ void forever_menu_render(const struct forever_menu_state *menu, char *text, size
                  "%s Performance overlay\t%s\n"
                  "%s Invert mouse scroll\t%s\n"
                  "%s Voice-to-Text\t%s\n"
+                 "%s Voice language\t%s\n"
                  "  Proximity Voice Chat\tComing later\n"
                  " ---------------------------------------------\n"
                  "%s Add-ons...\tManage\n"
@@ -970,6 +977,8 @@ void forever_menu_render(const struct forever_menu_state *menu, char *text, size
                  mark(menu->selected == FOREVER_MENU_INVERT_SCROLL),
                  menu->values.invert_scroll ? "On" : "Off",
                  mark(menu->selected == FOREVER_MENU_VOICE), menu->values.voice ? "On" : "Off",
+                 mark(menu->selected == FOREVER_MENU_VOICE_LANGUAGE),
+                 menu->values.voice_english ? "English" : "Auto",
                  mark(menu->selected == FOREVER_MENU_ADDONS),
                  mark(menu->selected == FOREVER_MENU_REINSTALL),
                  mark(menu->selected == FOREVER_MENU_UNINSTALL),

@@ -40,9 +40,30 @@ struct voice_hold_result voice_hold_update(struct voice_hold *, int down, int co
 /* Maximum radial excursion, rounded up to an integer touch unit for logging. */
 unsigned voice_hold_max_move(const struct voice_hold *);
 int voice_setting_enabled(const char *text);
+/* voice_language=en selects English; anything else, including no token, is Auto. */
+enum voice_language { VOICE_LANGUAGE_AUTO, VOICE_LANGUAGE_ENGLISH };
+enum voice_language voice_setting_language(const char *text);
 unsigned voice_audio_ctx(size_t samples);
 unsigned voice_max_tokens(size_t samples);
 int voice_pcm_nonzero(const int16_t *samples, size_t count);
+
+/* 16 kHz mono conditioning before Whisper. voice_condition high-passes pcm in
+ * place, finds the padded span with sustained voice energy, and applies a
+ * bounded gain to it. frames is scratch of frame_capacity floats (any size;
+ * frames widen to fit). speech is 0 for silence or a level with no voice in it. */
+#define VOICE_FRAME_SAMPLES 320u
+struct voice_span { size_t begin, end; float gain; int speech; };
+struct voice_span voice_condition(float *pcm, size_t count, float *frames, size_t frame_capacity);
+/* Drops invalid UTF-8, controls, U+FFFD, music marks and bracketed sound
+ * captions such as [BLANK_AUDIO] or (music); collapses spaces and trims.
+ * latin keeps only Latin letters and common punctuation (English mode). */
+void voice_clean_text(char *text, int latin);
+/* Whisper's initial prompt: it continues a prompt's spelling and style.
+ * English starts with chat-style game terms; words (the user's file text or
+ * NULL: entries split by lines, commas or semicolons; # lines are comments)
+ * follow in either mode. Returns the length; whole entries only. */
+#define VOICE_PROMPT_BYTES 640
+size_t voice_prompt(enum voice_language language, const char *words, char *out, size_t size);
 
 /* Pending controls emit an ordered action list. Buttons are ScePad bits. */
 enum voice_pending_action { VOICE_SEND, VOICE_CANCEL, VOICE_EDIT, VOICE_ESCAPE,

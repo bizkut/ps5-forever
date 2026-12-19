@@ -121,11 +121,29 @@ static inline int forever_menu_read_settings(
     return first;
 }
 
-static inline int forever_menu_rewrite_switch(const char *path, const char *key, int enabled)
+/* voice_language=en or auto; absent is Auto, the release default. Any other
+ * value also shows Auto and returns -EINVAL. */
+static inline int forever_menu_read_voice_language(const char *path, int *english)
 {
-    char text[FOREVER_MENU_FILE_BYTES], output[FOREVER_MENU_FILE_BYTES + 16], parent[1100];
-    const char *value = enabled ? "on" : "off";
-    size_t value_size = enabled ? 2 : 3, begin = 0, end = 0, output_size, key_size = strlen(key);
+    char text[FOREVER_MENU_FILE_BYTES];
+    size_t begin = 0, end = 0;
+    ssize_t size = forever_read_file(path, text, sizeof(text));
+    int found;
+    *english = 0;
+    if (size == -ENOENT) return 0;
+    if (size < 0) return (int)size;
+    found = forever_menu_switch_span(text, (size_t)size, "voice_language", &begin, &end);
+    if (found < 0) return found;
+    if (found && end - begin == 2 && !memcmp(text + begin, "en", 2)) *english = 1;
+    else if (found && !(end - begin == 4 && !memcmp(text + begin, "auto", 4))) return -EINVAL;
+    return 0;
+}
+
+/* Replace or append one key=value token, preserving every other byte. */
+static inline int forever_menu_rewrite_value(const char *path, const char *key, const char *value)
+{
+    char text[FOREVER_MENU_FILE_BYTES], output[FOREVER_MENU_FILE_BYTES + 32], parent[1100];
+    size_t value_size = strlen(value), begin = 0, end = 0, output_size, key_size = strlen(key);
     ssize_t size = forever_read_file(path, text, sizeof(text));
     int found;
 
@@ -161,6 +179,11 @@ static inline int forever_menu_rewrite_switch(const char *path, const char *key,
     *slash = 0;
     int error = forever_mkdirs(parent);
     return error ? error : forever_write_file(path, output, output_size);
+}
+
+static inline int forever_menu_rewrite_switch(const char *path, const char *key, int enabled)
+{
+    return forever_menu_rewrite_value(path, key, enabled ? "on" : "off");
 }
 
 /* Preserve every byte except the single HDROutput digit; append the setting

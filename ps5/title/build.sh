@@ -138,10 +138,12 @@ if [[ -n ${PS5_TITLE_RADV:-} ]]; then
     [[ -f $voice/lib/libwhisper.a ]] || {
         echo "Whisper archives missing: run bash ps5/build-whisper.sh" >&2; exit 2;
     }
-    cc -std=c++17 -O2 -g -Wall -Wextra -Werror -stdlib=libc++ -fexceptions -fcxx-exceptions -frtti \
-        -ffunction-sections -fdata-sections -DGGML_MAX_NAME=160 \
-        -I "$voice/include" -c "$here/voice.cpp" -o "$work/obj/voice.o"
-    objs+=("$work/obj/voice.o")
+    for source in voice voice-transcribe; do
+        cc -std=c++17 -O2 -g -Wall -Wextra -Werror -stdlib=libc++ -fexceptions -fcxx-exceptions -frtti \
+            -ffunction-sections -fdata-sections -DGGML_MAX_NAME=160 \
+            -I "$voice/include" -c "$here/$source.cpp" -o "$work/obj/$source.o"
+        objs+=("$work/obj/$source.o")
+    done
     for library in whisper ggml ggml-base ggml-cpu ggml-vulkan; do
         archives+=("$voice/lib/lib$library.a")
     done
