@@ -17,7 +17,8 @@ static void message_handler(const void *message, void *context)
     struct ps5_desktop_header header;
     (void)context;
     memcpy(&header, message, sizeof(header));
-    assert(header.type == PS5_DESKTOP_CURSOR_SHAPE || header.type == PS5_DESKTOP_CURSOR_POS);
+    assert(header.type == PS5_DESKTOP_CURSOR_SHAPE || header.type == PS5_DESKTOP_CURSOR_POS ||
+           header.type == PS5_DESKTOP_TEXT_INPUT);
     delivered++;
 }
 static void disconnect_handler(void *context) { (void)context; disconnected++; }
@@ -42,6 +43,7 @@ int main(void)
     } message = {.shape = {.header = {PS5_DESKTOP_CURSOR_SHAPE, PS5_DESKTOP_MAX_MESSAGE},
         .width = 64, .height = 64, .hotspot_x = 63, .hotspot_y = 63, .visible = 1}};
     struct ps5_desktop_point point = {{PS5_DESKTOP_CURSOR_POS, sizeof(point)}, 10, 20};
+    struct ps5_desktop_text_input text = {{PS5_DESKTOP_TEXT_INPUT, sizeof(text)}, 1, 0};
     struct ps5_desktop_header unknown = {0xf000, sizeof(unknown)};
     int peer;
     memset(message.shape.pixels, 0xff, 64 * 64 * 4);
@@ -56,6 +58,9 @@ int main(void)
     send_bytes(peer, &unknown, sizeof(unknown));
     send_bytes(peer, &point, sizeof(point));
     assert(delivered == 2 && !disconnected); /* unknown frame did not desynchronize */
+    send_bytes(peer, &text, sizeof(text));
+    assert(delivered == 3 && !disconnected); /* a text field's focus reaches the keyboard */
+    delivered--;
     message.shape.width = 65;
     send_bytes(peer, &message, sizeof(message));
     assert(delivered == 2 && disconnected == 1 && !connected);
