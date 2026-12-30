@@ -1,4 +1,5 @@
-/* The home-screen icon from the installed Battle.net Launcher.exe: its
+/* The home-screen icon from an installed program (WoW Forever's Wow.exe, or
+ * Battle.net Launcher.exe before the game is installed): its
  * largest PNG icon resource, scaled to 448 pixels on a dark 512x512 tile.
  * The write broker copies the result over the home screen's copies, which a
  * title cannot reach (WB_ICON_MAGIC); they show after the console restarts.
@@ -41,7 +42,7 @@
 
 #define TITLE_ICON_SIZE 512
 #define TITLE_ICON_LOGO 448
-#define TITLE_ICON_MAX_PROGRAM (64u * 1024u * 1024u)
+#define TITLE_ICON_MAX_PROGRAM (128u * 1024u * 1024u) /* Wow.exe is about 80 MB */
 #define TITLE_ICON_RT_ICON 3
 
 static const uint8_t title_icon_png_signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
