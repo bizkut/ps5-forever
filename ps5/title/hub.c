@@ -48,6 +48,7 @@ static int message_size(uint32_t type, uint32_t size)
     case PS5_DESKTOP_DESTROY:    return size == sizeof(struct ps5_desktop_id) ? 1 : -1;
     case PS5_DESKTOP_DAMAGE:     return size == sizeof(struct ps5_desktop_damage) ? 1 : -1;
     case PS5_DESKTOP_CURSOR_POS: return size == sizeof(struct ps5_desktop_point) ? 1 : -1;
+    case PS5_DESKTOP_TEXT_INPUT: return size == sizeof(struct ps5_desktop_text_input) ? 1 : -1;
     case PS5_DESKTOP_CURSOR_SHAPE:
         return size >= sizeof(struct ps5_desktop_cursor_shape) && size <= MAX_MESSAGE_BYTES &&
                !((size - sizeof(struct ps5_desktop_cursor_shape)) % sizeof(uint32_t)) ? 1 : -1;
@@ -201,6 +202,7 @@ static int message_size(uint32_t type, uint32_t size)
     case PS5_DESKTOP_DESTROY:    return size == sizeof(struct ps5_desktop_id) ? 1 : -1;
     case PS5_DESKTOP_DAMAGE:     return size == sizeof(struct ps5_desktop_damage) ? 1 : -1;
     case PS5_DESKTOP_CURSOR_POS: return size == sizeof(struct ps5_desktop_point) ? 1 : -1;
+    case PS5_DESKTOP_TEXT_INPUT: return size == sizeof(struct ps5_desktop_text_input) ? 1 : -1;
     case PS5_DESKTOP_CURSOR_SHAPE:
         return size >= sizeof(struct ps5_desktop_cursor_shape) && size <= MAX_MESSAGE_BYTES &&
                !((size - sizeof(struct ps5_desktop_cursor_shape)) % sizeof(uint32_t)) ? 1 : -1;
