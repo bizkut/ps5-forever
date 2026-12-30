@@ -3760,16 +3760,23 @@ static int pw_writebroker_request_icon(int *answer, int *error)
     return 0;
 }
 
-/* The home-screen icon: the installed Battle.net launcher's own, made when
+/* The home-screen icon: WoW Forever's own once the game is installed, the
+ * Battle.net launcher's until then (or if WoW's cannot be read), made when
  * that program changes (title-icon.h) and put back by the broker whenever
  * the home screen's copies differ, e.g. after an app update. */
 static void *pw_title_icon_thread(void *unused)
 {
-    int result = title_icon_update(PW_RUNTIME_LAUNCHER_UNIX, WB_ICON_FILE, FOREVER_ICON_SOURCE);
+    const char *program = "WoW Forever";
+    int result = title_icon_update(FOREVER_WOW_PROGRAM, WB_ICON_FILE, FOREVER_ICON_SOURCE);
     int answer = 0, error = 0;
 
     (void)unused;
-    io_log("forever: icon from the Battle.net launcher result=%d", result);
+    if (result < 0)
+    {
+        program = "the Battle.net launcher";
+        result = title_icon_update(PW_RUNTIME_LAUNCHER_UNIX, WB_ICON_FILE, FOREVER_ICON_SOURCE);
+    }
+    io_log("forever: icon from %s result=%d", program, result);
     if (result < 0 && !forever_exists(WB_ICON_FILE)) return NULL;
     /* the broker may still be starting (the ELF loader took up to 5.7 s) */
     for (int attempt = 0; attempt < 60; ++attempt)
