@@ -12,6 +12,12 @@
 #define FOREVER_DRIVE_C FOREVER_PREFIX "/drive_c"
 /* the Battle.net launcher's size and time the home-screen icon was made from */
 #define FOREVER_ICON_SOURCE FOREVER_ROOT "/.icon-source"
+/* The user's own picture behind Battle.net, and the pixels made from it, which
+ * ps5/title/compositor.c reads. */
+#define FOREVER_BACKGROUND_PNG FOREVER_ROOT "/background.png"
+#define FOREVER_BACKGROUND_JPG FOREVER_ROOT "/background.jpg"
+#define FOREVER_BACKGROUND_PIXELS FOREVER_ROOT "/.background.bgra"
+#define FOREVER_BACKGROUND_SOURCE FOREVER_ROOT "/.background-source"
 /* Shipped inside the app: first-start defaults and the list of prefix files
  * the app owns, with sources below FOREVER_APP_ROOT. */
 #define FOREVER_APP_ROOT "/app0/wine-title"

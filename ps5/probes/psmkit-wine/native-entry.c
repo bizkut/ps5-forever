@@ -26,6 +26,7 @@ static void forever_addon_trash_shutdown(void);
 static void forever_title_voice_shutdown(void);
 #endif
 #include "title-icon.h"
+#include "title-background.h"
 #endif
 #if defined(PW_PARENT_ROLE) && PW_RUNTIME_GPU
 #include <ps5platform/klog.h>
@@ -3794,6 +3795,13 @@ static void pw_title_icon_start(void)
     if (create_thread(&thread, NULL, pw_title_icon_thread, NULL)) return;
     pthread_detach(thread);
 }
+
+static void pw_title_background_update(void)
+{
+    static const char *const pictures[] = {FOREVER_BACKGROUND_PNG, FOREVER_BACKGROUND_JPG};
+    int result = title_background_update(pictures, 2, FOREVER_BACKGROUND_PIXELS, FOREVER_BACKGROUND_SOURCE);
+    if (result && result != -ENOENT) io_log("forever: background picture result=%d", result);
+}
 #endif
 #endif
 
@@ -3821,6 +3829,9 @@ int main(int argc, char **argv)
 #ifdef PW_PARENT_ROLE
 #if !(defined(PW_RUNTIME_B1) && PW_RUNTIME_GPU)
     (void)argc; (void)argv;
+#endif
+#if defined(PW_RUNTIME_B1) && !PW_RUNTIME_GPU
+    pw_title_background_update(); /* pw_supervisor_init starts the desktop, which loads it */
 #endif
     result = pw_supervisor_init();
     if (result) return 1;
