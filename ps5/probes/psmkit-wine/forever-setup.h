@@ -22,7 +22,7 @@
 #include "sha256.h"
 #include "wow-channels.h"
 
-#define FOREVER_TUNE_DEFAULT "unwind_cache=on qpc=tsc log_async=on\n"
+#define FOREVER_TUNE_DEFAULT "unwind_cache=on\nqpc=tsc\nlog_async=on\n"
 #define FOREVER_FG_DEFAULT "fg=on mult=2 flow=1.0 method=auto\n"
 #define FOREVER_HUD_DEFAULT "hud=off pos=tl scale=2\n"
 #define FOREVER_MANAGED_STAMP ".forever-managed"
