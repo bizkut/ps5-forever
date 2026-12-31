@@ -18,6 +18,7 @@ from runtime_imports import (
 from runtime_profiles import (
     ADDON_WORKER_MAX_BYTES, ADDON_WORKER_RELATIVE, WRITEBROKER_MAX_BYTES,
     WRITEBROKER_RELATIVE, profile, runtime_tree_manifest, builtin_prefix_files,
+    strip_windows_images,
 )
 
 here = Path(__file__).resolve().parent
@@ -744,6 +745,8 @@ if args.profile == 'b1':
     addon_worker_identity = helper_identities['addon_worker']
     for arch in ('i386', 'x86_64'):
         shutil.copytree(installed / f'lib/wine/{arch}-windows', tree / f'lib/wine/{arch}-windows')
+        saved = strip_windows_images(tree / f'lib/wine/{arch}-windows')
+        print(f'WINDOWS_IMAGES_STRIPPED arch={arch} bytes={saved}')
     shutil.copytree(installed / 'share/wine', tree / 'share/wine')
     loader_path = tree / 'lib/wine/x86_64-unix/wine'
     loader_path.parent.mkdir(parents=True, exist_ok=True)

@@ -65,7 +65,7 @@ int sceSystemServiceGetHdrToneMapLuminance(struct wine_ps5_hdr_luminance *);
 #endif
 
 extern const char Need_sceLibcInternal;
-__attribute__((used)) static const void *const libc_requirement = &Need_sceLibcInternal;
+__attribute__((used, retain)) static const void *const libc_requirement = &Need_sceLibcInternal;
 int sceKernelDebugOutText(int, const char *);
 void wine_ps5_title_native_request_exit(int);
 int wine_public_title_main(int, char **);

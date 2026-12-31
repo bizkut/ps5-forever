@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Canonical title profiles and host-only B1 publication/guard inventories."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
 from pathlib import Path, PurePosixPath
+import struct
+import subprocess
 
 # Payload ENV's WINEDLLOVERRIDES in ps5/deploy-wine.py (independent of title overrides).
 PAYLOAD_DLL_OVERRIDES = ('winemenubuilder.exe=d;mscoree=d;mshtml=d;winedbg.exe=d;'
@@ -111,6 +114,41 @@ def installed_paths(loader):
     root = path.parents[3]
     return {'dll_dir': str(root / 'lib/wine'), 'bin_dir': str(root / 'bin'),
             'data_dir': str(root / 'share/wine'), 'wineloader': str(path)}
+
+
+def pe_sections(data):
+    """The sections of a PE image: (name, address, size, flags, contents)."""
+    header = struct.unpack_from('<I', data, 60)[0]
+    count, symbols, symbol_count, optional = struct.unpack_from('<2xH4xIIH', data, header + 4)
+    names = data[symbols + 18 * symbol_count:] if symbols else b''
+    sections = []
+    for offset in range(header + 24 + optional, header + 24 + optional + 40 * count, 40):
+        name = data[offset:offset + 8].rstrip(b'\0')
+        if name.startswith(b'/') and names:
+            start = int(name[1:])
+            name = names[start:names.index(b'\0', start)]
+        size, address, raw_size, raw = struct.unpack_from('<4I', data, offset + 8)
+        flags = struct.unpack_from('<I', data, offset + 36)[0]
+        contents = data[raw:raw + min(raw_size, size or raw_size)] if raw else b''
+        sections.append((name, address, size, flags, contents))
+    return sections
+
+
+def strip_windows_images(folder, tool='llvm-strip'):
+    """Remove debug data from the PE files: a title reads every section of an
+    image into its own memory. Everything else must stay as it was linked."""
+    def strip(path):
+        before = path.read_bytes()
+        if before[:2] != b'MZ' or before[struct.unpack_from('<I', before, 60)[0]:][:4] != b'PE\0\0':
+            return 0
+        subprocess.run([tool, '--strip-all', str(path)], check=True)
+        after = path.read_bytes()
+        kept = [item for item in pe_sections(before) if not item[0].startswith(b'.debug')]
+        if pe_sections(after) != kept or after[64:96] != before[64:96]:
+            raise SystemExit(f'stripping changed more than the debug data: {path}')
+        return len(before) - len(after)
+    with ThreadPoolExecutor() as pool:
+        return sum(pool.map(strip, sorted(path for path in folder.iterdir() if path.is_file())))
 
 
 def builtin_prefix_files(tree):

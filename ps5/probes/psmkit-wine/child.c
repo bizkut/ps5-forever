@@ -3,7 +3,7 @@
 #include "protocol.h"
 
 extern const char Need_sceLibcInternal;
-__attribute__((used)) static const void *const local_process_libc_requirement = &Need_sceLibcInternal;
+__attribute__((used, retain)) static const void *const local_process_libc_requirement = &Need_sceLibcInternal;
 int sceKernelGetProcessType(pid_t pid);
 
 int main(void)

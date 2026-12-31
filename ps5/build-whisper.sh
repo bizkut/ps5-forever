@@ -78,7 +78,9 @@ while IFS=$'\t' read -r name commit sha url; do
     mkdir -p "$work/src/$name"
     tar -xf "$work/downloads/$name-$commit.tar.gz" --strip-components=1 -C "$work/src/$name"
 done <<< "$pins"
-patch --batch --fuzz=0 -p1 -d "$work/src/ggml-0.26.0" < "$here/whisper/ps5-buffer-limits.patch"
+for change in ps5-buffer-limits ps5-shader-variants; do
+    patch --batch --fuzz=0 -p1 -d "$work/src/ggml-0.26.0" < "$here/whisper/$change.patch"
+done
 ln -s "$spirv_headers" "$work/obj/include-shim/spirv/unified1"
 cmake -S "$here/whisper" -B "$work/obj" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$here/whisper/toolchain.cmake" \
