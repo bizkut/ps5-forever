@@ -295,6 +295,13 @@ Automatic discovery currently scans
 launch from Battle.net Play, but are not yet included in automatic settings,
 Add-ons discovery or direct start.
 
+### Start WoW Forever by itself
+
+Set `/data/forever/prefix/drive_c/wineps5-autostart.txt` to `wow=on` to start
+WoW Forever as soon as Battle.net has signed in. It is `wow=off` by default. Press
+**L1** before the game starts to stay in Battle.net this time. While the Forever menu
+is open the start waits; it goes on 5 seconds after the menu is closed.
+
 ### Start one channel directly
 
 Create `/data/homebrew/PPSA99030/wine/direct-game` with just the channel folder

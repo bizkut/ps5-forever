@@ -25,6 +25,7 @@
 #define FOREVER_TUNE_DEFAULT "unwind_cache=on qpc=tsc log_async=on\n"
 #define FOREVER_FG_DEFAULT "fg=on mult=2 flow=1.0 method=auto\n"
 #define FOREVER_HUD_DEFAULT "hud=off pos=tl scale=2\n"
+#define FOREVER_AUTOSTART_DEFAULT "wow=off\n"
 #define FOREVER_MANAGED_STAMP ".forever-managed"
 #define FOREVER_INIT_PENDING ".forever-init-pending"
 /* written by the title's wineboot -i as its last step (WINEPS5_PREFIX_INIT=1) */
