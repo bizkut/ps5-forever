@@ -1,0 +1,15 @@
+--- a/src/ggml-vulkan/CMakeLists.txt
++++ b/src/ggml-vulkan/CMakeLists.txt
+@@ -36,6 +36,12 @@
+ #  TEST_SHADER_FILE - Path to the test shader file
+ #  RESULT_VARIABLE - Name of the variable to set (ON/OFF) based on test result
+ function(test_shader_extension_support EXTENSION_NAME TEST_SHADER_FILE RESULT_VARIABLE)
++    # RADV offers these from GFX11 on and drives the PS5's GPU as GFX10.3, so
++    # their shaders would only take up the game's memory.
++    if (EXTENSION_NAME MATCHES "cooperative_matrix|bfloat16")
++        set(${RESULT_VARIABLE} OFF PARENT_SCOPE)
++        return()
++    endif()
+     execute_process(
+         COMMAND ${Vulkan_GLSLC_EXECUTABLE} -o - -fshader-stage=compute --target-env=vulkan1.3 "${TEST_SHADER_FILE}"
+         OUTPUT_VARIABLE glslc_output

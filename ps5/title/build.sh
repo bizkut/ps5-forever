@@ -157,6 +157,10 @@ if [[ -n ${PS5_TITLE_RADV:-} ]]; then
     printf '{ local: fork; pathconf; execlp; };\n' > "$work/voice-local.map"
     flags+=(--version-script "$work/voice-local.map")
 fi
+# The driver and speech archives bring data the title never reads, such as Mesa's
+# format test table; all of it would stay in memory. What only the system reads
+# needs __attribute__((retain)), as native-entry.c's libc requirement has.
+[[ -n ${PS5_TITLE_RADV:-} ]] && flags+=(--gc-sections)
 "$sdk/bin/prospero-lld" -T "$vulkan/tooling/psbc/ps5-pie-unwind.ld" -L "$native" --eh-frame-hdr \
     "${flags[@]}" --version-script "$map" --version-script "$native/app-symbols.map" \
     --exclude-libs=ALL -e _start -o "$work/llvm-pie.elf" \
