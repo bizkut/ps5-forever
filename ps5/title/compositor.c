@@ -24,14 +24,16 @@
  * (ps5/title/build.sh decodes it from sce_sys/pic0.dds, the drawn home-screen
  * background); the plain colour above stands in when the file is missing. */
 #define BACKGROUND_PATH "/app0/assets/desktop.bgra"
+/* The user's own picture (FOREVER_BACKGROUND_PIXELS) goes first. */
+#define USER_BACKGROUND_PATH "/data/forever/.background.bgra"
 
 static uint32_t background[DISPLAY_WIDTH * DISPLAY_HEIGHT];
 static int have_background;
 
-static void load_background(void)
+static void load_background_file(const char *path)
 {
     size_t done = 0;
-    int fd = open(BACKGROUND_PATH, O_RDONLY);
+    int fd = open(path, O_RDONLY);
 
     if (fd < 0) return;
     while (done < sizeof(background))
@@ -42,6 +44,12 @@ static void load_background(void)
     }
     close(fd);
     have_background = done == sizeof(background);
+}
+
+static void load_background(void)
+{
+    load_background_file(USER_BACKGROUND_PATH);
+    if (!have_background) load_background_file(BACKGROUND_PATH);
 }
 
 struct window

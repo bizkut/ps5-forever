@@ -151,7 +151,7 @@ test: $(HOST_OUT)/test-protocol $(HOST_OUT)/test-supervisor-admission $(HOST_OUT
 		$(HOST_OUT)/test-addon-native-worker $(HOST_OUT)/addon-worker-host $(HOST_OUT)/test-addon-worker-elf \
 		$(HOST_OUT)/test-addon-worker-request $(HOST_OUT)/test-registry-save \
 		$(HOST_OUT)/test-forever-menu-diag \
-		$(HOST_OUT)/test-title-icon $(HOST_OUT)/test-desktop-surface \
+		$(HOST_OUT)/test-title-icon $(HOST_OUT)/test-title-background $(HOST_OUT)/test-desktop-surface \
 		$(HOST_OUT)/test-cursor $(HOST_OUT)/test-cursor-hub \
 		$(HOST_OUT)/test-cursor-peer $(HOST_OUT)/test-file-security \
 		$(PE_OUT)/audio-tone.exe test-startup-routing test-runtime-profile test-build-speed \
@@ -200,6 +200,7 @@ test: $(HOST_OUT)/test-protocol $(HOST_OUT)/test-supervisor-admission $(HOST_OUT
 	$(HOST_OUT)/test-registry-save
 	$(HOST_OUT)/test-forever-menu-diag
 	$(HOST_OUT)/test-title-icon
+	$(HOST_OUT)/test-title-background
 	$(HOST_OUT)/test-desktop-surface
 	$(HOST_OUT)/test-cursor
 	$(HOST_OUT)/test-cursor --no-proc
@@ -400,6 +401,10 @@ $(HOST_OUT)/addon-worker-host: $(ADDON_WORKER_DIR)/main.cpp \
 		$(ADDON_WORKER_HOST_OBJECTS) -o $@
 
 $(HOST_OUT)/test-title-icon: test-title-icon.c title-icon.h forever-setup.h $(PREFIX_INIT_HEADER) sha256.h third_party/stb/stb_image.h
+	mkdir -p $(HOST_OUT)
+	$(HOST_CC) -std=gnu11 -O2 -g -Wall -Wextra -Werror $(PREFIX_INIT_INCLUDES) $< -o $@ -lm
+
+$(HOST_OUT)/test-title-background: test-title-background.c title-background.h title-icon.h forever-setup.h $(PREFIX_INIT_HEADER) sha256.h third_party/stb/stb_image.h
 	mkdir -p $(HOST_OUT)
 	$(HOST_CC) -std=gnu11 -O2 -g -Wall -Wextra -Werror $(PREFIX_INIT_INCLUDES) $< -o $@ -lm
 
