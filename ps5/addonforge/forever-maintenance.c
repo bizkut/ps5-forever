@@ -203,6 +203,20 @@ static void serve(SOCKET client)
     }
 }
 
+/* Without a taskbar Wine shows tray icons in a small window of their own, on
+ * top of the background and Battle.net. The explorer started below reads this
+ * setting; a value that is already there, such as ShowSystray=1, is kept. */
+static void hide_tray_window(void)
+{
+    static const DWORD show = 0;
+    HKEY key;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Wine\\Explorer", 0, NULL, 0,
+                        KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key, NULL)) return;
+    if (RegQueryValueExA(key, "ShowSystray", NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND)
+        RegSetValueExA(key, "ShowSystray", 0, REG_DWORD, (const BYTE *)&show, sizeof(show));
+    RegCloseKey(key);
+}
+
 static HANDLE start_battlenet(void)
 {
     static const char explorer[] = "C:\\windows\\system32\\explorer.exe";
@@ -236,6 +250,7 @@ int main(void)
         "FOREVER_ADDONS_CONTROL_TOKEN", control_secret, sizeof(control_secret));
     SetEnvironmentVariableA("FOREVER_ADDONS_CONTROL_TOKEN", NULL);
     control_available = addonforge_control_secret_available(control_secret, secret_length);
+    hide_tray_window();
     battlenet = start_battlenet();
     if (!battlenet) return 1;
     if (!control_available)
