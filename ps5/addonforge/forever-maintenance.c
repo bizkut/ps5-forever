@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "addonforge-control.h"
+#include "autostart.h"
 
 #define CONTROL_PORT 31980
 #define CORE_PORT 31981
@@ -222,6 +223,114 @@ static HANDLE start_battlenet(void)
     return process.hProcess;
 }
 
+#define AUTOSTART_SETTING "C:\\wineps5-autostart.txt"
+#define AUTOSTART_SKIP "C:\\wineps5-autostart-skip" /* L1, see main.c */
+#define AUTOSTART_MENU "C:\\wineps5-autostart-menu" /* while the Forever menu is open */
+#define AUTOSTART_SIGN_IN_MS (15 * 60 * 1000) /* room for signing in by hand */
+#define AUTOSTART_SETTLE_MS 5000
+#define AUTOSTART_RETRY_MS 45000
+#define AUTOSTART_TRIES 2
+
+static struct autostart_log autostart_log;
+static char autostart_logs[MAX_PATH];
+
+/* Moves autostart_log to the newest Battle.net log; 1 when that is another one. */
+static int autostart_newest_log(void)
+{
+    char pattern[MAX_PATH + 24];
+    WIN32_FIND_DATAA entry;
+    HANDLE find;
+    int newer = 0;
+    snprintf(pattern, sizeof(pattern), "%s\\battle.net-*.log", autostart_logs);
+    find = FindFirstFileA(pattern, &entry);
+    if (find == INVALID_HANDLE_VALUE) return 0;
+    do newer |= autostart_log_newer(&autostart_log, entry.cFileName);
+    while (FindNextFileA(find, &entry));
+    FindClose(find);
+    return newer;
+}
+
+/* Call before Battle.net starts: its new log is the one after the newest now. */
+static int autostart_prepare(void)
+{
+    char text[128];
+    DWORD size = 0, length;
+    HANDLE file = CreateFileA(AUTOSTART_SETTING, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    if (!ReadFile(file, text, sizeof(text) - 1, &size, NULL)) size = 0;
+    CloseHandle(file);
+    text[size] = 0;
+    if (!autostart_enabled(text)) return 0;
+    length = GetEnvironmentVariableA("LOCALAPPDATA", autostart_logs, sizeof(autostart_logs));
+    if (!length || length + sizeof("\\Battle.net\\Logs") > sizeof(autostart_logs)) return 0;
+    strcat(autostart_logs, "\\Battle.net\\Logs");
+    autostart_newest_log();
+    return 1;
+}
+
+/* 1 after ms with the Forever menu closed, 0 when the user chose to stay in Battle.net. */
+static int autostart_wait(DWORD ms)
+{
+    ULONGLONG end = GetTickCount64() + ms;
+    do
+    {
+        if (GetFileAttributesA(AUTOSTART_SKIP) != INVALID_FILE_ATTRIBUTES) return 0;
+        if (GetFileAttributesA(AUTOSTART_MENU) != INVALID_FILE_ATTRIBUTES)
+            end = GetTickCount64() + ms;
+        Sleep(250);
+    } while (GetTickCount64() < end);
+    return 1;
+}
+
+static int autostart_wait_signed_in(void)
+{
+    const ULONGLONG end = GetTickCount64() + AUTOSTART_SIGN_IN_MS;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    int signed_in = 0;
+    while (!signed_in && GetTickCount64() < end && autostart_wait(1000))
+    {
+        char path[MAX_PATH + AUTOSTART_LOG_NAME], data[4096];
+        DWORD size;
+        if (autostart_newest_log())
+        {
+            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+            snprintf(path, sizeof(path), "%s\\%s", autostart_logs, autostart_log.name);
+            file = CreateFileA(path, GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               NULL, OPEN_EXISTING, 0, NULL);
+            if (file == INVALID_HANDLE_VALUE) autostart_log.name[0] = 0; /* again next time */
+        }
+        while (!signed_in && file != INVALID_HANDLE_VALUE &&
+               ReadFile(file, data, sizeof(data), &size, NULL) && size)
+            signed_in = autostart_log_signed_in(&autostart_log, data, size);
+    }
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    return signed_in;
+}
+
+/* Starting the game replaces this whole process, so success never returns. */
+static DWORD WINAPI autostart_thread(void *unused)
+{
+    static const char battlenet[] = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe";
+    (void)unused;
+    if (!autostart_wait_signed_in() || !autostart_wait(AUTOSTART_SETTLE_MS)) return 0;
+    for (int i = 0; i < AUTOSTART_TRIES; i++)
+    {
+        STARTUPINFOA startup = {.cb = sizeof(startup)};
+        PROCESS_INFORMATION process;
+        char command[] = "Battle.net.exe \"--exec=launch WoWF\""; /* the case matters */
+        if (CreateProcessA(battlenet, command, NULL, NULL, FALSE, 0, NULL,
+                           "C:\\Program Files (x86)\\Battle.net", &startup, &process))
+        {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+        if (!autostart_wait(AUTOSTART_RETRY_MS)) return 0;
+    }
+    return 0;
+}
+
 int main(void)
 {
     WSADATA winsock;
@@ -230,14 +339,20 @@ int main(void)
     struct sockaddr_in address;
     int reuse = 1;
     DWORD secret_length;
-    int control_available;
+    int control_available, autostart;
 
     secret_length = GetEnvironmentVariableA(
         "FOREVER_ADDONS_CONTROL_TOKEN", control_secret, sizeof(control_secret));
     SetEnvironmentVariableA("FOREVER_ADDONS_CONTROL_TOKEN", NULL);
     control_available = addonforge_control_secret_available(control_secret, secret_length);
+    autostart = autostart_prepare();
     battlenet = start_battlenet();
     if (!battlenet) return 1;
+    if (autostart)
+    {
+        HANDLE thread = CreateThread(NULL, 0, autostart_thread, NULL, 0, NULL);
+        if (thread) CloseHandle(thread);
+    }
     if (!control_available)
     {
         while (WaitForSingleObject(battlenet, 250) == WAIT_TIMEOUT) {}

@@ -147,7 +147,7 @@ test: $(HOST_OUT)/test-protocol $(HOST_OUT)/test-supervisor-admission $(HOST_OUT
 		$(HOST_OUT)/test-audio-selection $(HOST_OUT)/test-fd-parking \
 		$(HOST_OUT)/test-writebroker-autostart $(HOST_OUT)/test-writebroker-space $(HOST_OUT)/test-title-log \
 		$(HOST_OUT)/test-forever-setup $(HOST_OUT)/test-forever-menu $(HOST_OUT)/test-forever-exit \
-		$(HOST_OUT)/test-addonforge-client $(HOST_OUT)/test-addonforge-worker $(HOST_OUT)/test-addonforge-security $(HOST_OUT)/test-addon-trash-native \
+		$(HOST_OUT)/test-addonforge-client $(HOST_OUT)/test-addonforge-worker $(HOST_OUT)/test-addonforge-security $(HOST_OUT)/test-autostart $(HOST_OUT)/test-addon-trash-native \
 		$(HOST_OUT)/test-addon-native-worker $(HOST_OUT)/addon-worker-host $(HOST_OUT)/test-addon-worker-elf \
 		$(HOST_OUT)/test-addon-worker-request $(HOST_OUT)/test-registry-save \
 		$(HOST_OUT)/test-forever-menu-diag \
@@ -192,6 +192,7 @@ test: $(HOST_OUT)/test-protocol $(HOST_OUT)/test-supervisor-admission $(HOST_OUT
 	$(HOST_OUT)/test-addonforge-client
 	$(HOST_OUT)/test-addonforge-worker
 	$(HOST_OUT)/test-addonforge-security
+	$(HOST_OUT)/test-autostart
 	$(HOST_OUT)/test-addon-trash-native
 	$(HOST_OUT)/test-addon-native-worker
 	python3 test-addon-native-worker-protocol.py "$(HOST_OUT)/addon-worker-host"
@@ -372,6 +373,10 @@ $(HOST_OUT)/test-forever-menu-diag: test-forever-menu-diag.c ../../title/menu-di
 	mkdir -p $(HOST_OUT)
 	$(HOST_CC) -std=gnu11 -O2 -g -Wall -Wextra -Werror $< -o $@
 
+
+$(HOST_OUT)/test-autostart: test-autostart.c ../../addonforge/autostart.h
+	mkdir -p $(HOST_OUT)
+	$(HOST_CC) -std=gnu11 -O2 -g -Wall -Wextra -Werror $< -o $@
 
 $(HOST_OUT)/test-addonforge-security: test-addonforge-security.c \
 		../../addonforge/addonforge-control.h ../../title/addonforge-security.h

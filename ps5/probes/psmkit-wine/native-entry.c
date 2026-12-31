@@ -1755,6 +1755,7 @@ static int pw_forever_start(void)
         { FOREVER_DRIVE_C "/wineps5-fg.txt", FOREVER_FG_DEFAULT },
         { FOREVER_DRIVE_C "/wineps5-hud.txt", FOREVER_HUD_DEFAULT },
         { FOREVER_DRIVE_C "/wineps5-hdr-output.txt", FOREVER_HDR_OUTPUT_DEFAULT },
+        { FOREVER_DRIVE_C "/wineps5-autostart.txt", FOREVER_AUTOSTART_DEFAULT },
     };
     char from[256] = "", migration_failure[256] = "", message[512];
     int broker_repaired = 0, repair, result = forever_mkdirs(FOREVER_ROOT);
@@ -1997,6 +1998,32 @@ static void *pw_forever_init_watch(void *unused)
 
 #if !PW_RUNTIME_HEADLESS
 void title_desktop_menu_status(const char *, int);
+
+/* Tell forever-maintenance.exe to stay in Battle.net this time (L1), or to wait
+ * while the Forever menu is open; every start removes both files again. */
+#define PW_AUTOSTART_SKIP FOREVER_DRIVE_C "/wineps5-autostart-skip"
+#define PW_AUTOSTART_MENU FOREVER_DRIVE_C "/wineps5-autostart-menu"
+void forever_title_autostart_skip(void)
+{
+    static atomic_int skipped;
+    int fd;
+    if (atomic_exchange(&skipped, 1)) return;
+    fd = open(PW_AUTOSTART_SKIP, O_WRONLY | O_CREAT, 0666);
+    io_log("forever: automatic WoW start skipped errno=%d", fd < 0 ? errno : 0);
+    if (fd >= 0) close(fd);
+}
+
+void forever_title_autostart_menu(int open_now)
+{
+    int fd, error = 0;
+    if (!open_now)
+    {
+        if (unlink(PW_AUTOSTART_MENU) && errno != ENOENT) error = errno;
+    }
+    else if ((fd = open(PW_AUTOSTART_MENU, O_WRONLY | O_CREAT, 0666)) < 0) error = errno;
+    else close(fd);
+    io_log("forever: automatic WoW start menu open=%d errno=%d", open_now, error);
+}
 
 int forever_title_menu_load(struct forever_menu_values *values)
 {
@@ -3821,6 +3848,10 @@ int main(int argc, char **argv)
 #ifdef PW_PARENT_ROLE
 #if !(defined(PW_RUNTIME_B1) && PW_RUNTIME_GPU)
     (void)argc; (void)argv;
+#endif
+#if defined(PW_RUNTIME_B1) && !PW_RUNTIME_HEADLESS && !PW_RUNTIME_GPU
+    unlink(PW_AUTOSTART_SKIP); /* before the desktop takes input */
+    unlink(PW_AUTOSTART_MENU);
 #endif
     result = pw_supervisor_init();
     if (result) return 1;
