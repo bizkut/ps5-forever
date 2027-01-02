@@ -65,7 +65,8 @@ Older release notes are on the [releases page](https://github.com/bizkut/ps5-for
 
 ## What you need
 
-- A **jailbroken PS5** that can run homebrew apps. Tested on firmware 5.50.
+- A **jailbroken PS5** that can run homebrew apps. Tested on firmware 5.50;
+  the helper programs are built for firmware up to 14.42.
 - **[ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus)**, in a version that lets
   apps use `/data`. It installs the app; your games and settings live in `/data`.
 - Enough **free space** on the console for the WoW versions you install: Classic

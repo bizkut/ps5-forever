@@ -91,10 +91,12 @@ runtime-b1: $(HOST_OUT)/test-staged-runtime build-runtime.py runtime_profiles.py
 		--parent-title "$(B1_QUARANTINE)/parent-title" --quarantine "$(B1_QUARANTINE)" --publish "$(B1_OUT)"
 
 $(WRITEBROKER_ELF): $(WRITEBROKER_DIR)/writebroker.c $(WRITEBROKER_DIR)/Makefile \
+		$(HOME)/ps5-payload-sdk-platform/target/lib/crt1.o \
 		writebroker-menu.h $(WINE_SRC)/include/wine/ps5_writebroker.h
 	$(MAKE) -C "$(WRITEBROKER_DIR)" WINE_SRC="$(WINE_SRC)" all
 
 $(ADDON_WORKER_ELF): $(ADDON_WORKER_DIR)/main.cpp $(ADDON_WORKER_DIR)/addon-worker.cpp \
+		$(HOME)/ps5-payload-sdk-platform/target/lib/crt1.o \
 		$(ADDON_WORKER_DIR)/addon-worker.hpp $(ADDON_WORKER_DIR)/protocol.h \
 		sha256.h $(ADDON_WORKER_DIR)/verify-sources.py \
 		$(ADDON_WORKER_DIR)/Makefile $(wildcard $(ADDON_WORKER_DIR)/third_party/miniz/*)
