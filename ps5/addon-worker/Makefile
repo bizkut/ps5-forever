@@ -31,8 +31,8 @@ $(OUT)/%.o: third_party/miniz/%.c $(wildcard third_party/miniz/*.h) Makefile
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(ELF): $(OBJECTS)
-	$(CXX) $(LDFLAGS) -o $@ $^
+$(ELF): $(OBJECTS) $(PS5_PAYLOAD_SDK)/target/lib/crt1.o
+	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS)
 
 send: $(ELF)
 	$(PS5_DEPLOY) -h $(PS5_HOST) -p $(PS5_PORT) $(ELF)

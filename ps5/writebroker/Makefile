@@ -13,7 +13,8 @@ CFLAGS := -Wall -Wextra -Werror -O2 -I$(WINE_SRC)/include -pthread
 all: $(ELF)
 
 $(ELF): writebroker.c ../probes/psmkit-wine/writebroker-menu.h \
-		$(WINE_SRC)/include/wine/ps5_writebroker.h
+		$(WINE_SRC)/include/wine/ps5_writebroker.h \
+		$(PS5_PAYLOAD_SDK)/target/lib/crt1.o
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ writebroker.c
 

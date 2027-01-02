@@ -1,0 +1,34 @@
+Kernel offsets for firmware 14.00 to 14.42.
+
+The CRT returns -ENOSYS on a firmware it does not list, and the payload traps
+before main(). writebroker.elf and addon-worker.elf are payloads, so neither
+started on 14.x.
+
+Table entry taken unchanged from ps5-payload-dev/sdk crt/kernel.c at
+dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0 (GPL-3.0-or-later).
+
+--- a/crt/kernel.c
++++ b/crt/kernel.c
+@@ -487,6 +487,22 @@
+     KERNEL_OFFSET_VMSPACE_P_ROOT    = 0x1d0;
+     KERNEL_OFFSET_VMSPACE_VM_PMAP   = 0x2e8;
+     break;
++
++  case 0x14000000:
++  case 0x14100000:
++  case 0x14200000:
++  case 0x14220000:
++  case 0x14230000:
++  case 0x14400000:
++  case 0x14420000:
++    KERNEL_ADDRESS_TEXT_BASE        = KERNEL_ADDRESS_DATA_BASE - 0x0CE0000;
++    KERNEL_ADDRESS_ALLPROC          = KERNEL_ADDRESS_DATA_BASE + 0x28D9EA0;
++    KERNEL_ADDRESS_SECURITY_FLAGS   = KERNEL_ADDRESS_DATA_BASE + 0x0DA4064;
++    KERNEL_ADDRESS_ROOTVNODE        = KERNEL_ADDRESS_DATA_BASE + 0x315B510;
++    KERNEL_ADDRESS_BUS_DATA_DEVICES = KERNEL_ADDRESS_DATA_BASE + 0x20A8878;
++    KERNEL_OFFSET_VMSPACE_P_ROOT    = 0x1d0;
++    KERNEL_OFFSET_VMSPACE_VM_PMAP   = 0x2e8;
++    break;
+ 	  
+   default:
+     return -ENOSYS;

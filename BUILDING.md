@@ -527,7 +527,8 @@ in a public snapshot. Generated headers in the build trees show these values.
 
 The SDK's established `platform/tools/setup-sdk.sh` recipe rebuilds the fork's
 headers, platform, libc, CRT and additional import stubs over the hash-pinned
-upstream **v0.42 binary SDK**. In particular its libc++, libc++abi, libunwind,
+upstream **v0.42 binary SDK**, after applying `ps5/release/patches/sdk/`
+(kernel offsets for firmware 14.00 to 14.42). In particular its libc++, libc++abi, libunwind,
 and existing stubs are not rebuilt from source by this release recipe. The
 Docker image likewise consumes published compiler/package binaries. This is
 a pinned-source/pinned-binary bootstrap, not a claim of a fully bootstrapped

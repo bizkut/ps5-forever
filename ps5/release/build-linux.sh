@@ -168,8 +168,19 @@ build_sdk() {
     revision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sdk_revision"])' "$here/deps.json")
     mkdir -p "$tree"
     git -C "$root/PS5_PayloadSDK" archive "$revision" | tar -x -C "$tree"
+    local patch patches stamp=$PS5_PAYLOAD_SDK/.forever-sdk-patches
+    for patch in "$here"/patches/sdk/*.patch; do
+        patch --batch --forward --fuzz=0 -d "$tree" -p1 < "$patch"
+    done
+    # setup-sdk.sh keeps an SDK that already has this revision, so make it
+    # install again when the patches applied on top have changed.
+    patches=$(cat "$here"/patches/sdk/*.patch | sha256sum | cut -d' ' -f1)
+    if [[ ! -f $stamp || $(<"$stamp") != "$patches" ]]; then
+        rm -f -- "$PS5_PAYLOAD_SDK/.ps5-sdk-revision"
+    fi
     bash "$tree/platform/tools/setup-sdk.sh" \
         "$PS5_PAYLOAD_SDK" "$revision" "$root/.downloads"
+    printf '%s\n' "$patches" > "$stamp"
 }
 build_host_tools() {
     bash "$PS5_VULKAN/tools/setup-native-dependencies.sh" --skip-sdk
